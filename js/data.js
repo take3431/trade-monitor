@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive } from './market.js?v=20261129061033';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261129061033';
+import { isFresh, dayKey, dataLive } from './market.js?v=20261201122330';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261201122330';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -344,6 +344,7 @@ export function netStats() {
 }
 
 function fetchYahoo(path, ctx = {}, check = (j) => j && j.chart) {
+  if (wiped) return Promise.reject(quietError('リセットしました', 'wiped'));
   if (!isLeader()) return Promise.reject(followerError());
   if (isOffline()) return Promise.reject(offlineError());
   // 通信を控えている間は、試す経路も2つまで（失敗が続いている相手に何度も頼まない）
@@ -484,7 +485,9 @@ function pump() {
   starts.push(now);
   let released = false;
   const release = () => { if (released) return; released = true; active--; pump(); };
-  const guard = setTimeout(() => { job.reject(new Error('処理が長すぎるため中断')); release(); }, 60e3);
+  // 通常は各通信のタイムアウトで必ず終わる。経路を順に試すと60秒を超えることがあるので、
+  // 途中で打ち切って同時通信数の上限を超えないよう、見張りは長めにする（本当に止まったときだけ働く）
+  const guard = setTimeout(() => { job.reject(new Error('処理が長すぎるため中断')); release(); }, 180e3);
   Promise.resolve().then(job.fn).then(job.resolve, job.reject).finally(() => { clearTimeout(guard); release(); });
   pump();
 }
@@ -517,6 +520,7 @@ function db() {
 }
 let lastIdbError = '';
 async function idb(mode, fn, store = 'series') {
+  if (wiped) return null; // リセット後は保存先を作り直さない（すぐに読み込み直す）
   const d = await db();
   if (!d) { resetDb(); return null; }
   const op = new Promise((res) => {
@@ -559,13 +563,16 @@ async function putStored(code, kind, v) {
     await maintain({ aggressive: true });
     ok = await idb('readwrite', (s) => s.put(v, k));
   }
-  if (ok != null) idb('readwrite', (s) => s.put(v.fetchedAt || Date.now(), k), 'index');
+  if (ok != null) idb('readwrite', (s) => s.put({ t: v.fetchedAt || Date.now(), s: approxBytes(v) }, k), 'index');
   // 新しく取得した現在値を知らせる（アラート判定用。追加の通信はしない）
   if (kind === 'base' && v.fetchedAt) {
     const q = quoteWithTime(v);
     if (q?.price != null) priceListeners.forEach((f) => { try { f(code, q.price, q); } catch { /* ignore */ } });
   }
 }
+// 保存データ1件のおおよその大きさ（バイト。足1本＝数値6つで約60バイトとして数える。中身を文字にして測るほどの手間はかけない）
+const approxBytes = (v) => 200 + ((v?.bars?.length || 0) + (v?.wk?.length || 0) + (v?.mo?.length || 0)) * 60;
+const stampOf = (x) => (typeof x === 'number' ? x : x?.t || 0); // 目次の値（旧版は時刻だけ、今は { t: 時刻, s: 大きさ }）
 const priceListeners = new Set();
 export const onPrice = (fn) => priceListeners.add(fn);
 // 保存済みの現在値（通信しない。表示用の記憶領域も使わない）
@@ -605,7 +612,7 @@ export async function maintain({ aggressive = false } = {}) {
   const stamps = new Map();
   const ikeys = (await idb('readonly', (s) => s.getAllKeys(), 'index')) || [];
   const ivals = (await idb('readonly', (s) => s.getAll(), 'index')) || [];
-  ikeys.forEach((k, i) => stamps.set(k, ivals[i]));
+  ikeys.forEach((k, i) => stamps.set(k, stampOf(ivals[i])));
   const reg = new Set(registered());
   const now = Date.now();
   const drop = [];
@@ -630,10 +637,47 @@ export async function maintain({ aggressive = false } = {}) {
   }
   return { removed: drop.length, total: keys.length - drop.length };
 }
-export async function storageInfo() {
-  const est = await navigator.storage?.estimate?.().catch(() => null);
-  const keys = (await idb('readonly', (s) => s.count())) || 0;
-  return { usage: est?.usage || 0, quota: est?.quota || 0, entries: keys };
+/* 内部のデータ量（通信状況の画面に表示）。目次（日時と大きさだけの小さなデータ）を読むだけで、株価データ本体は読まない。
+   大きさを記録していない旧版のデータは、種類ごとの標準的な大きさで数える。ブラウザの設定などの保存分（localStorage）も足す */
+export async function dataUsage() {
+  let bytes = 0, stocks = 0;
+  if (cfg.demo) {
+    for (const [k, v] of mem) if (k.startsWith('demo|')) { bytes += approxBytes(v); if (k.endsWith('|base')) stocks++; }
+  } else {
+    const keys = (await idb('readonly', (s) => s.getAllKeys(), 'index')) || [];
+    const vals = (await idb('readonly', (s) => s.getAll(), 'index')) || [];
+    keys.forEach((k, i) => {
+      const base = String(k).endsWith('|base');
+      if (base) stocks++;
+      bytes += vals[i]?.s || (base ? 70e3 : 20e3);
+    });
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith('tm.')) bytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
+    }
+  } catch { /* ignore */ }
+  return { bytes, stocks };
+}
+/* 保存データをすべて消す（リセット）。通信を止め、メモリの控えを捨て、保存先（IndexedDB）を丸ごと削除する。
+   ほかのタブが接続していても、そのタブは接続を閉じる（onversionchange）ので削除できる。最長5秒で諦める */
+let wiped = false;
+export async function wipeAll() {
+  wiped = true;
+  for (const j of queue.splice(0)) j.reject(quietError('リセットしました', 'wiped'));
+  mem.clear();
+  derived.clear();
+  memAt.clear();
+  const d = await dbp?.catch?.(() => null);
+  try { d?.close(); } catch { /* ignore */ }
+  dbp = null;
+  await withTimeout(new Promise((res) => {
+    try {
+      const r = indexedDB.deleteDatabase('trade-monitor');
+      r.onsuccess = r.onerror = r.onblocked = () => res();
+    } catch { res(); }
+  }), 5000);
 }
 // 保存データをブラウザに自動で消されにくくする（対応ブラウザのみ）
 navigator.storage?.persist?.().catch(() => {});
@@ -913,6 +957,18 @@ export async function storedCodes() {
   return out;
 }
 
+// 保存データのある「銘柄|種類」（base・5m）の一覧。キーだけを読むので軽い（裏の取り込みで、未取得の銘柄を探すのに使う）
+export async function storedKeys() {
+  const out = new Set();
+  const pre = cfg.demo ? 'demo|' : '';
+  for (const [k, v] of mem) if (k.startsWith(pre) && v?.bars?.length) out.add(k.slice(pre.length));
+  if (!cfg.demo) {
+    const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
+    for (const k of keys) if (typeof k === 'string' && !k.startsWith('demo|')) out.add(k);
+  }
+  return out;
+}
+
 export async function cachedSet(code, tfs) {
   const entries = {};
   for (const tf of tfs) entries[tf] = deriveEntry(code, await getStored(code, kindOf(tf)), tf === '5m' ? '1d' : tf);
@@ -1109,9 +1165,12 @@ async function saveMerged(code, base, m, now) {
 export async function emergencyRefresh(codes, since) {
   if (cfg.demo || !isLeader() || isOffline() || cooling()) return false;
   const todo = [];
+  const nd = noDataSet();
   for (const c of codes) {
-    if (noDataToday(c) || gaveUpToday(c)) continue;
-    const b = await getStored(c, 'base');
+    if (nd.has(c) || gaveUpToday(c)) continue;
+    // 全銘柄を見るので、表示用のメモリの控え（60件）を入れ替えない読み方をする
+    const k = keyOf(c, 'base');
+    const b = mem.has(k) ? mem.get(k) : await idb('readonly', (s) => s.get(k));
     if (b?.bars?.length && !(b.fetchedAt >= since)) todo.push(c);
   }
   for (let i = 0; i < todo.length; i += BATCH_MAX) {
@@ -1260,7 +1319,9 @@ export async function loadSet(code, tfs, { force = false, onEntry = null, prio =
         // まとめて取得で更新。できなかった場合（当日の始値が無い・過去の足が抜けている）だけ個別に取得
         let left = true;
         try { left = await refreshViaBatch(code, prio); } catch (e) { if (e.budget || e.quiet) throw e; }
-        v = left ? await refreshBase(code, prio) : mem.get(keyOf(code, 'base'));
+        // まとめて更新できた銘柄は、メモリの控えから受け取る（ほかの処理で控えから追い出されていたら保存先から読む）
+        if (!left) v = mem.get(keyOf(code, 'base')) ?? await getStored(code, 'base');
+        if (left || !v) v = await refreshBase(code, prio);
       } else {
         v = kind === 'base' ? await refreshBase(code, prio) : await refreshIntraday(code, prio);
       }

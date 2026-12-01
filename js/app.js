@@ -1,8 +1,8 @@
-import * as M from './market.js?v=20261129061033';
-import * as D from './data.js?v=20261129061033';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261129061033';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261129061033';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261129061033';
+import * as M from './market.js?v=20261201122330';
+import * as D from './data.js?v=20261201122330';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261201122330';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261201122330';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261201122330';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -34,7 +34,8 @@ const DEFAULT_LIST = [
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+let resetting = false; // データのリセット中（消したデータを書き戻さない）
+const save = (k, v) => { if (resetting) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 const frames = (n = 2) => Promise.race([
   new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }),
   new Promise((r) => setTimeout(r, 250)),
@@ -181,7 +182,15 @@ const uses5m = () => settings.leftTf === '5m' || settings.rightTf === '5m';
    all ：そのうえで夜間も動くもの（暗号資産は1440分、為替・先物・商品は約1380分、各国の指数は1つ約300分）を足した時間
    nOff：東証・米国以外の銘柄の数（東証・米国の取引時間外に更新が要る銘柄） */
 const LIVE_US = 390;
+// 同じ一覧（activeCodes が返す同じ配列）なら結果を覚えておく（毎秒の表示更新で、999銘柄を数え直さない）
+const mixMemo = new WeakMap();
 const mixOf = (codes) => {
+  if (mixMemo.has(codes)) return mixMemo.get(codes);
+  const r = mixOfRaw(codes);
+  mixMemo.set(codes, r);
+  return r;
+};
+const mixOfRaw = (codes) => {
   const ms = new Set(codes.map((c) => marketOf(c)));
   const core = (ms.has('JP') ? LIVE_MIN : 0) + (ms.has('US') ? LIVE_US : 0);
   let all = core;
@@ -408,7 +417,12 @@ function enabledCount() { return activeCodes().length; }
 const marketOf = marketOfCode;
 // 価格を小数2桁で扱うもの（米国株・指数・為替）
 const dec2 = (code) => isUS(code) || isIndex(code);
-function marketsInList() { return [...new Set(activeCodes().map((c) => marketOf(c)))]; }
+const marketsMemo = new WeakMap();
+function marketsInList() {
+  const codes = activeCodes();
+  if (!marketsMemo.has(codes)) marketsMemo.set(codes, [...new Set(codes.map((c) => marketOf(c)))]);
+  return marketsMemo.get(codes);
+}
 function posText(code) {
   const codes = activeCodes();
   const i = activeCache.pos.get(code);
@@ -642,19 +656,19 @@ async function warmTick(now) {
   if (D.cooling() || !D.isLeader()) return; // 通信を控えている間・別のタブが通信役のときは取りに行かない
   warmAt = now;
   const tfs = neededTfs();
-  const ok = (code) => { const f = D.failureOf(code); return (!f || now > f.until) && !D.noDataToday(code) && !D.gaveUpToday(code); };
-  const en = activeCodes().filter(ok).map((code) => ({ code }));
+  const nd = D.noDataSet(); // 1回だけ読む（銘柄ごとに保存領域を読まない）
+  const ok = (code) => { const f = D.failureOf(code); return (!f || now > f.until) && !nd.has(code) && !D.gaveUpToday(code); };
+  const en = activeCodes().filter((c) => !haveData.has(c) && ok(c));
   if (!en.length) return;
   warmBusy = true;
   try {
-    // 未取得の銘柄を先に（1回に最大20件だけ確認）
-    let target = null, checked = 0;
-    for (const x of en) {
-      if (haveData.has(x.code)) continue;
-      if (++checked > 20) break;
-      const c = await D.cachedSet(x.code, tfs);
-      if (tfs.every((tf) => c[tf]?.bars?.length)) haveData.add(x.code);
-      else { target = x.code; break; }
+    // 未取得の銘柄を探す。保存データのキーの一覧だけを見る（株価データ本体は読まない。999銘柄でも軽い）
+    const kinds = [...new Set(tfs.map((tf) => (tf === '5m' ? '5m' : 'base')))];
+    const keys = await D.storedKeys();
+    let target = null;
+    for (const code of en) {
+      if (kinds.every((k) => keys.has(`${code}|${k}`))) haveData.add(code);
+      else { target = code; break; }
     }
     // 最新化は「切替30秒前の事前取得」が行うので、裏では未取得の銘柄だけを取りに行く
     if (!target) return;
@@ -774,7 +788,7 @@ function closeSettings(apply = false) {
   document.body.classList.remove('in-settings');
   $('settings').classList.add('is-closed');
   st.remaining = settings.interval;
-  if (prev !== next) rebuildCharts();
+  if (prev !== next) { rebuildCharts(); haveData.clear(); } // 足種が変わったら、裏の取り込みで確認し直す（5分足など）
   const cur = activeCodes().includes(st.code) ? list.find((x) => x.code === st.code) : null;
   const code = cur ? cur.code : neighbor(1);
   // 表示設定・順番・お気に入りを変えたときは、同じ銘柄でも描き直す（「お気に入り1 3/5」などの表示をすぐ新しい設定に）
@@ -1000,7 +1014,19 @@ $('listBody').addEventListener('click', (e) => {
 // 銘柄ごとの最新の現在値・前日比・データの時刻（アラート判定・現在値の列・全銘柄一覧で使う小さな控え）
 //  日足のデータ（1銘柄あたり数十KB）を毎回読まずに済むよう、届いた値だけを覚えておく
 const QUOTE_KEY = DEMO ? 'tm.quotecache.demo.v1' : 'tm.quotecache.v1';
-const quotes = load(QUOTE_KEY, null) || {};
+// 控えは形を確かめてから使う（壊れた値・想定外の項目が混ざっても、表示や判定がおかしくならないように）
+const numOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+function cleanQuotes(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === '__proto__' || !v || typeof v !== 'object' || numOrNull(v.price) == null) continue;
+    out[k] = { price: v.price, chg: numOrNull(v.chg), pct: numOrNull(v.pct), time: numOrNull(v.time), fetchedAt: numOrNull(v.fetchedAt) };
+    if (v.pct === undefined) delete out[k].pct; // 前日比の無い旧版の控え（保存済みのデータから読み直す目印）
+  }
+  return out;
+}
+const quotes = cleanQuotes(load(QUOTE_KEY, null));
 {
   // 旧版の控え（現在値だけ）を引き継ぐ
   const old = load(DEMO ? 'tm.prices.demo.v1' : 'tm.prices.v1', null);
@@ -1012,7 +1038,7 @@ const quotes = load(QUOTE_KEY, null) || {};
 const priceOf = (code) => quotes[code]?.price ?? null;
 window.addEventListener('storage', (e) => {
   if (e.key !== QUOTE_KEY || !e.newValue || D.amLeader()) return;
-  try { Object.assign(quotes, JSON.parse(e.newValue)); } catch { return; }
+  try { Object.assign(quotes, cleanQuotes(JSON.parse(e.newValue))); } catch { return; }
   if (overviewMode) scheduleOverview();
   if (st.settingsOpen && alertMode) list.forEach((x) => updateAlertRow(x.code));
 });
@@ -1604,7 +1630,6 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
 
   function reorder() {
     const y = d.y;
-    const before = rowsTop();
     for (const row of body.children) {
       if (row === d.ph) continue;
       const r = row.getBoundingClientRect();
@@ -1612,6 +1637,7 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
         const after = y > r.top + r.height / 2;
         const target = after ? row.nextSibling : row;
         if (target !== d.ph && target !== d.ph.nextSibling) {
+          const before = rowsTop(); // 動かす直前の位置（動かさないときは測らない。999行でも指の動きが重くならない）
           body.insertBefore(d.ph, target);
           animateShift(before);
           renumber();
@@ -1772,12 +1798,23 @@ $('addForm').addEventListener('submit', (e) => {
 /* ---------------- イベント ---------------- */
 /* ---------------- 通信状況ダイアログ ---------------- */
 const netDlg = $('netDialog');
+// 内部のデータ量（保存先の目次を読むので、開いたときと10秒ごとだけ数え直す）
+let usage = { at: 0, text: '…', stocks: 0, busy: false };
+const fmtBytes = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)}GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1e3))}KB`);
+function refreshUsage(force = false) {
+  if (usage.busy || (!force && Date.now() - usage.at < 10e3)) return;
+  usage.busy = true;
+  D.dataUsage().then((u) => { usage = { at: Date.now(), text: fmtBytes(u.bytes), stocks: u.stocks, busy: false }; renderNet(); })
+    .catch(() => { usage.busy = false; usage.at = Date.now(); });
+}
 function renderNet() {
   if (!netDlg.open) return;
   const now = Date.now();
   const ns = D.netStats();
   const bs = D.budgetStatus();
+  refreshUsage();
   $('netSummary').innerHTML = `
+    <div title="この端末に保存している株価データと設定の量（おおよそ）"><span class="k">保存データ</span><b>${usage.text}</b><span class="u">${usage.stocks}銘柄分</span></div>
     <div><span class="k">今日の通信</span><b>${bs.used}</b><span class="u">/ ${bs.cap}回</span></div>
     <div><span class="k">最終通信</span><b>${ns.lastAt ? M.fmtStamp(ns.lastAt, now) : '—'}</b></div>
     <div><span class="k">状態</span><b>${ns.active ? '通信中' : ns.pausedUntil ? '一時停止中' : '待機中'}</b></div>`;
@@ -1789,7 +1826,7 @@ function renderNet() {
       <td>${x.ok ? '成功' : '<span class="err">失敗</span>'}</td>
     </tr>`).join('') : '<tr><td colspan="3" class="muted">この画面を開いてからの通信はまだありません</td></tr>';
 }
-function openNet() { netDlg.showModal(); renderNet(); }
+function openNet() { netDlg.showModal(); refreshUsage(true); renderNet(); }
 $('status').addEventListener('click', openNet);
 $('btnNetClose').addEventListener('click', () => netDlg.close());
 netDlg.addEventListener('click', (e) => { if (e.target === netDlg) netDlg.close(); });
@@ -1945,6 +1982,31 @@ $('btnImport').addEventListener('click', async () => {
     toast('読み込みました');
   } catch { ask('読み込めませんでした。コピーした文字をそのまま貼り付けてください。', { alert: true }); }
 });
+
+/* ---------------- データのリセット ----------------
+   この端末に保存しているデータ（登録銘柄・設定・株価データ・通信の記録・パスワードの記憶）をすべて消し、
+   パスワードの入力画面に戻る。同じサイトのほかのアプリのデータは消さない（このアプリの tm. で始まる項目と保存先だけ）。 */
+async function resetAll() {
+  const yes = await ask('保存しているデータをすべて消去します。登録銘柄・お気に入り・設定・株価データもすべて消え、元に戻せません。よろしいですか？', { ok: '消去する', danger: true });
+  if (!yes) return;
+  resetting = true;
+  stopAlarm();
+  try { localStorage.removeItem('tm.auth.v1'); } catch { /* ignore */ } // 先に消す（ほかのタブも入力画面に戻る）
+  await D.wipeAll();
+  const removeAll = (store) => {
+    try {
+      const keys = [];
+      for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k?.startsWith('tm.')) keys.push(k); }
+      keys.forEach((k) => store.removeItem(k));
+    } catch { /* ignore */ }
+  };
+  removeAll(localStorage);
+  removeAll(sessionStorage);
+  location.reload();
+}
+$('btnReset').addEventListener('click', () => { if (!resetting) resetAll(); });
+// ほかのタブでリセットされた（パスワードの記憶が消えた）ら、このタブも入力画面に戻る（消したデータを書き戻さない）
+window.addEventListener('storage', (e) => { if ((e.key === 'tm.auth.v1' && !e.newValue) || e.key === null) location.reload(); });
 
 /* ---------------- 新しい版の自動読み込み ----------------
    開きっぱなしの端末でも、アプリを更新したら自動で新しい版に切り替える。

@@ -287,7 +287,7 @@ tr.drag-placeholder td > * { visibility: hidden; }
 .net-head { display: flex; align-items: center; justify-content: space-between; }
 .net-head h3 { margin: 0; }
 .net-dialog h4 { margin: .2rem 0 0; font-size: .9rem; }
-.net-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.net-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
 .net-summary > div { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; display: flex; flex-direction: column; }
 .net-summary .k { font-size: .72rem; color: var(--muted); }
 .net-summary b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
@@ -576,7 +576,7 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
   /* ダイアログ */
   dialog { padding: .9rem 1rem; width: min(34rem, 94vw); }
   .net-dialog, .view-dialog, .fav-dialog { width: 94vw; }
-  .net-summary { gap: .35rem; }
+  .net-summary { gap: .35rem; grid-template-columns: repeat(2, 1fr); } /* スマホは2列×2段（左上が保存データ） */
   .net-summary b { font-size: .95rem; }
   .net-spec { font-size: .78rem; gap: .15rem .6rem; }
   .vm-modes, .vm-favs { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .4rem; }

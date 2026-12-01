@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261129061033">
+<meta name="app-version" content="20261201122330">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261129061033">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261129061033"></script>
-<script type="module" src="js/gate.js?v=20261129061033"></script>
+<link rel="stylesheet" href="css/style.css?v=20261201122330">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261201122330"></script>
+<script type="module" src="js/gate.js?v=20261201122330"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -200,6 +200,11 @@
         <h3>ホーム画面アプリへの引き継ぎ</h3>
         <p class="muted small">Safari とホーム画面のアプリでは、保存場所が別になります。移すときは、Safari 側で「コピー」→ アプリ側で「貼り付け」をしてください。</p>
         <div class="row"><button class="btn sm" id="btnExport">銘柄と設定をコピー</button><button class="btn sm" id="btnImport">貼り付けて復元</button></div>
+      </section>
+      <section>
+        <h3>データのリセット</h3>
+        <div class="row">保存データをすべて消去<button type="button" class="btn sm danger" id="btnReset">リセット</button></div>
+        <p class="muted small">登録銘柄・設定・株価データを消し、パスワードの入力画面に戻ります</p>
       </section>
       <p class="muted small attribution">Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a></p>
     </div>

@@ -23,7 +23,7 @@ async function sha256(text) {
 function startApp() {
   document.body.classList.remove('locked');
   document.getElementById('gate')?.remove();
-  import('./app.js?v=20261129061033');
+  import('./app.js?v=20261201122330');
 }
 
 function showGate() {
@@ -95,5 +95,9 @@ function showGate() {
   });
 }
 
-if (load(AUTH_KEY, '') === PASS_HASH) startApp();
+// ほかのサイトの中に埋め込まれて開かれたときは動かさない（見えない枠で操作させる手口を防ぐ）
+let framed = false;
+try { framed = window.top !== window.self; } catch { framed = true; }
+if (framed) document.body.textContent = 'このページは直接開いてください。';
+else if (load(AUTH_KEY, '') === PASS_HASH) startApp();
 else showGate();

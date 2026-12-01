@@ -8,6 +8,10 @@ const MAX_CARDS = 20;
 let stack = null;
 let cards = [];
 try { cards = JSON.parse(localStorage.getItem(CARDS_KEY)) || []; } catch { cards = []; }
+// 保存データが壊れていても動くよう、形の正しい通知だけを使う
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+cards = (Array.isArray(cards) ? cards : []).filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && /^[\w.^=+-]{1,80}$/.test(c.id)
+  && typeof c.code === 'string' && num(c.target) && num(c.price) && num(c.at)).slice(-MAX_CARDS);
 const saveCards = () => { try { localStorage.setItem(CARDS_KEY, JSON.stringify(cards)); } catch { /* ignore */ } };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
