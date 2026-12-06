@@ -1,9 +1,9 @@
 // 表示レイヤー（ステージ）とチャート描画
 // ステージを2枚重ねておき、非表示側に描画してから切り替えることでチラつきを防ぐ。
-import { TF } from './data.js?v=20261206161522';
-import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261206161522';
-import { smallDigits } from './alerts.js?v=20261206161522';
-import { fmtStamp } from './market.js?v=20261206161522';
+import { TF } from './data.js?v=20261206163845';
+import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261206163845';
+import { smallDigits } from './alerts.js?v=20261206163845';
+import { fmtStamp } from './market.js?v=20261206163845';
 
 const LC = window.LightweightCharts;
 const JST = 9 * 3600;
@@ -291,7 +291,7 @@ export class Stage {
     const $ = (s) => root.querySelector(s);
     this.el = {
       code: $('.sym-code'), name: $('.sym-name'), pos: $('.sym-pos'),
-      time: $('.sym-time'), title: $('.sym-title'), qPrice: $('.q-price'), qChg: $('.q-chg'), qFlag: $('.q-flag'), quote: $('.sym-quote'),
+      time: $('.sym-time'), title: $('.sym-title'), qPrice: $('.q-price'), qChg: $('.q-chg'), qFlag: $('.q-flag'), quote: $('.sym-quote'), meta: $('.sym-meta'), head: $('.sym-head'),
     };
     this.panes = [...root.querySelectorAll('.chart-card')].map((c) => new Pane(c));
     this.code = null;
@@ -299,7 +299,10 @@ export class Stage {
 
   // 銘柄名が長くて株価と重なる場合だけ、銘柄名の文字を小さくする（最小で元の55%）
   fitTitle() {
-    const { title, name, code, qChg, qFlag, quote } = this.el;
+    const { title, name, code, qChg, qFlag, quote, meta, head } = this.el;
+    // 右の「表示モード・何銘柄目」「日時」が銘柄名の横に収まらず下の段に回るときは出さない（CSS で消していない画面での保険）
+    head.classList.remove('meta-off');
+    if (meta.offsetParent && meta.offsetTop >= title.offsetTop + title.offsetHeight - 2) head.classList.add('meta-off');
     name.style.fontSize = '';
     code.style.fontSize = '';
     qChg.style.fontSize = '';

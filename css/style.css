@@ -733,8 +733,11 @@ body:not(.in-settings) .topbar .brand { display: none; }
   .tk-card .ticker { font-size: 1.05rem; }
 }
 
-/* スマホ（縦・横）：株価・チャート画面の右上の「表示モード・何銘柄目」「日時」は出さない（銘柄名・株価を広く） */
-@media (max-width: 640px), (orientation: landscape) and (max-height: 520px) {
+/* スマホ（縦・横）とタブレット縦：株価・チャート画面の右上の「表示モード・何銘柄目」「日時」は出さない
+   （銘柄名・株価を広く。2段目に回って見づらくならないように）。ほかの画面でも、下の段に回るときは出さない（meta-off） */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 520px), (orientation: portrait) and (max-width: 1100px) {
   .sym-head .sym-meta { display: none; }
   .sym-head { grid-template-columns: minmax(0, 1fr); }
 }
+.sym-head.meta-off .sym-meta { display: none; }
+.sym-head.meta-off { grid-template-columns: minmax(0, 1fr); }
