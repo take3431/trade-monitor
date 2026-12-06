@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206160754';
-import * as D from './data.js?v=20261206160754';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206160754';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206160754';
-import { Rotator } from './ticker.js?v=20261206160754';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206160754';
+import * as M from './market.js?v=20261206161522';
+import * as D from './data.js?v=20261206161522';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206161522';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206161522';
+import { Rotator } from './ticker.js?v=20261206161522';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206161522';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -1040,7 +1040,10 @@ function closeSettings(apply = false) {
   if (viewChanged) { setTimeout(() => prefetch(nextCode()), 1500); }
   if (settings.wakeLock) keepAwake(); else if (wake) { wake.release(); wake = null; }
   renderCountdown();
-  requestAnimationFrame(fitTicker); // 文字サイズの設定などで、ティッカーの空き幅が変わるため
+  // 文字サイズ・表示位置・残り時間の表示などで空き幅が変わるため、画面に出る前に（同じ処理の中で）合わせ直す（一瞬ずれた表示が見えないように）
+  statusKey = '';
+  fitStatus();
+  fitTicker();
 }
 
 function seg(id, value, onPick) {
@@ -1674,29 +1677,29 @@ function renderViewButton() {
 }
 function renderViewDialog() {
   $('vmModes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === settings.viewMode));
-  $('vmFavs').innerHTML = Array.from({ length: 9 }, (_, i) => {
+  setIf($('vmFavs'), 'innerHTML', Array.from({ length: 9 }, (_, i) => {
     const n = i + 1;
     const cnt = favCodes(n).length;
     const on = settings.viewMode === `fav${n}`;
     return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-fav="${n}">お気に入り${n}<small>${cnt ? `${cnt}銘柄` : '未登録'}</small></button>`;
-  }).join('');
+  }).join(''));
   // 上部ティッカーの表示パターン
-  $('tkPats').innerHTML = [1, 2, 3].map((n) => {
+  setIf($('tkPats'), 'innerHTML', [1, 2, 3].map((n) => {
     const cnt = tkPattern(n).length;
     const on = settings.tk.pat === n;
     return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? (settings.tk.pos !== 'off' ? '・表示中' : '・選択中（非表示）') : ''}` : '未登録'}</small></button>`;
-  }).join('');
-  $('tkPos').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.tk.pos));
-  $('tkAlignRow').hidden = settings.tk.pos !== 'bottom';
-  $('tkAlign').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.tk.align));
-  $('tkTone').value = settings.tk.tone;
-  $('tkSec').value = String(settings.tk.sec);
-  $('tkSec').disabled = settings.tk.sync;
-  $('tkSync').checked = settings.tk.sync;
-  $('tkSyncNote').textContent = settings.tk.sync
+  }).join(''));
+  setIf($('tkPlace'), 'value', tkPlace());
+  setIf($('tkTone'), 'value', settings.tk.tone);
+  setIf($('tkSec'), 'value', String(settings.tk.sec));
+  setIf($('tkSec'), 'disabled', settings.tk.sync);
+  setIf($('tkSync'), 'checked', settings.tk.sync);
+  setIf($('tkSyncNote'), 'textContent', settings.tk.sync
     ? `メイン画面が切り替わるのと同時に切り替えます（今は${settings.interval}秒ごと）`
-    : settings.tk.sec === settings.interval ? 'メイン画面の切り替え（同じ秒数）とずれないようにするには、ONにしてください' : '';
+    : settings.tk.sec === settings.interval ? 'メイン画面の切り替え（同じ秒数）とずれないようにするには、ONにしてください' : '');
 }
+// 表示位置の選択肢（上部／下部（左端・中央・右端）／非表示）と、設定（pos・align）の対応
+const tkPlace = () => (settings.tk.pos === 'bottom' ? `bottom-${settings.tk.align}` : settings.tk.pos);
 // 上部ティッカーの設定の反映（その場で保存）
 function saveTicker() {
   save(KEY.settings, settings);
@@ -1704,16 +1707,12 @@ function saveTicker() {
   applyData();
   renderViewDialog();
 }
-$('tkPos').addEventListener('click', (e) => {
-  const v = e.target.closest('button[data-v]')?.dataset.v;
-  if (!TK_POS.includes(v) || v === settings.tk.pos) return;
-  settings.tk.pos = v;
-  saveTicker();
-});
-$('tkAlign').addEventListener('click', (e) => {
-  const v = e.target.closest('button[data-v]')?.dataset.v;
-  if (!TK_ALIGNS.includes(v) || v === settings.tk.align) return;
-  settings.tk.align = v;
+$('tkPlace').addEventListener('change', () => {
+  const [pos, align] = $('tkPlace').value.split('-');
+  if (!TK_POS.includes(pos)) return;
+  if (pos === settings.tk.pos && (pos !== 'bottom' || align === settings.tk.align)) return; // 変わっていなければ何もしない
+  settings.tk.pos = pos;
+  if (pos === 'bottom' && TK_ALIGNS.includes(align)) settings.tk.align = align;
   saveTicker();
 });
 $('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; saveTicker(); });

@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261206160754">
+<meta name="app-version" content="20261206161522">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261206160754">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261206160754"></script>
-<script type="module" src="js/gate.js?v=20261206160754"></script>
+<link rel="stylesheet" href="css/style.css?v=20261206161522">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261206161522"></script>
+<script type="module" src="js/gate.js?v=20261206161522"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -290,8 +290,9 @@
   <h4>お気に入り</h4>
   <div class="vm-favs" id="vmFavs"></div>
   <h4>ティッカー</h4>
-  <div class="row tk-on">表示<div class="seg sm" id="tkPos"><button type="button" data-v="top">上部</button><button type="button" data-v="bottom">下部</button><button type="button" data-v="off">非表示</button></div></div>
-  <div class="row tk-on" id="tkAlignRow">下部の位置<div class="seg sm" id="tkAlign"><button type="button" data-v="left">左端</button><button type="button" data-v="center">真ん中</button><button type="button" data-v="right">右端</button></div></div>
+  <label class="row tk-on">表示位置
+    <select id="tkPlace"><option value="top">上部</option><option value="bottom-left">下部（左端）</option><option value="bottom-center">下部（中央）</option><option value="bottom-right">下部（右端）</option><option value="off">非表示</option></select>
+  </label>
   <div class="vm-favs" id="tkPats"></div>
   <div class="tk-opts">
     <label class="row">前日比の色
