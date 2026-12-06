@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206153443';
-import * as D from './data.js?v=20261206153443';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206153443';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206153443';
-import { Rotator } from './ticker.js?v=20261206153443';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206153443';
+import * as M from './market.js?v=20261206154756';
+import * as D from './data.js?v=20261206154756';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206154756';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206154756';
+import { Rotator } from './ticker.js?v=20261206154756';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206154756';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -23,10 +23,11 @@ const TK_LABEL = { '^N225': '日経平均', 'NIY=F': '日経先物', '1306': 'TO
 const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて取得に収まる数）
 const TK_SECS = [5, 10, 15, 20, 25, 30];
 const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上部（上のバー）／下部（チャートの下）／非表示
+const TK_ALIGNS = ['left', 'center', 'right']; // 下部に表示するときの位置：左端／真ん中／右端
 const TK_TONES = ['white', 'main', 'sky', 'gold']; // 前日比の色：白（標準）／メイン画面と同じ／オリジナル2種（上部ティッカーだけ）
 
 const DEFAULTS = {
-  interval: 30, offHours: 'continue',
+  interval: 30, offHours: 'continue', showCountdown: true,
   leftTf: '1d', rightTf: '1mo', leftBars: 126, rightBars: 120,
   ind: { ma: true, bb: false, vol: true },
   theme: 'dark', colorMode: 'jp', font: 'm', wakeLock: true,
@@ -38,7 +39,7 @@ const DEFAULTS = {
   ta: JSON.parse(JSON.stringify(TA_DEFAULT)),
   closeJP: true, closeUS: true, closeSec: 5,
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
-  tk: { pos: 'top', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
+  tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
 };
 // 画面に出さない固定値
 const CACHE_MIN = 2;      // 場中のキャッシュ有効時間（分）の基本。銘柄数・切り替え間隔に応じて自動で延ばす（dataPlan）
@@ -74,6 +75,7 @@ function cleanSettings(raw) {
   const int = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
   s.interval = int(raw.interval, 5, 300, DEFAULTS.interval);
   s.offHours = raw.offHours === 'stop' ? 'stop' : 'continue';
+  s.showCountdown = raw.showCountdown !== false;
   s.leftTf = TF_KEYS.includes(raw.leftTf) ? raw.leftTf : DEFAULTS.leftTf;
   s.rightTf = TF_KEYS.includes(raw.rightTf) ? raw.rightTf : DEFAULTS.rightTf;
   s.leftBars = int(raw.leftBars, 0, 5000, DEFAULTS.leftBars);
@@ -101,8 +103,9 @@ function cleanSettings(raw) {
     const codes = (a) => [...new Set((Array.isArray(a) ? a : []).filter((c) => typeof c === 'string' && c.length <= 16))].slice(0, TK_MAX);
     s.tk = {
       pos: TK_POS.includes(t?.pos) ? t.pos : t?.on === false ? 'off' : 'top', // 以前の ON/OFF の設定も引き継ぐ
+      align: TK_ALIGNS.includes(t?.align) ? t.align : 'left',
       tone: TK_TONES.includes(t?.tone) ? t.tone : 'white',
-      pats: t ? [0, 1, 2].map((i) => codes(t.pats?.[i])) : [TK_DEFAULT.slice(), [], []],
+      pats: Array.isArray(t?.pats) ? [0, 1, 2].map((i) => codes(t.pats[i])) : [TK_DEFAULT.slice(), [], []], // 表示パターンが無い・壊れているときは初期のまま
       pat: [1, 2, 3].includes(t?.pat) ? t.pat : 1,
       sec: TK_SECS.includes(t?.sec) ? t.sec : 5,
       sync: t?.sync === true,
@@ -335,7 +338,7 @@ function applyData() {
 function renderPlan(plan) {
   const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
   const t = plan.ttlMin < 10 ? Math.round(plan.ttlMin * 10) / 10 : Math.round(plan.ttlMin);
-  set('specLive', `取引時間中、同じ銘柄は約${t}分ごとに最新化${plan.off ? `（夜間など、日本・米国の取引時間外は約${Math.round(plan.ttlOffMin)}分ごと）` : ''}。上部ティッカーの銘柄も同じ間隔`);
+  set('specLive', `取引時間中、同じ銘柄は約${t}分ごとに最新化${plan.off ? `（夜間など、日本・米国の取引時間外は約${Math.round(plan.ttlOffMin)}分ごと）` : ''}。ティッカーの銘柄も同じ間隔`);
   const n = planCodes().length;
   set('specOpen', plan.openMode === 'exact'
     ? `通信する銘柄が${n}銘柄（${EXACT_OPEN_MAX}銘柄以下）なので、当日の始値は1銘柄ずつ正確な値を取得しています`
@@ -819,6 +822,7 @@ function placeTicker(has) {
     moved = true;
   }
   $('tkBar').hidden = !bottom || !has;
+  $('tkSlot').dataset.align = settings.tk.align;
   if (moved) requestAnimationFrame(fitTicker); // 置き場所で空いている幅が変わるため
 }
 // 値が届いたとき：表示中の銘柄なら数字だけ書き換える（同時に切り替える設定のときは、次の切り替えで新しい値を出す）
@@ -846,6 +850,15 @@ function fitTicker() {
   if (widest > w) tkEl.style.fontSize = `${Math.max(11, Math.floor(max * (w - 2) / widest * 10) / 10)}px`;
 }
 if (document.fonts?.ready) document.fonts.ready.then(fitTicker).catch(() => {});
+// 空いている幅が変わったら（「残り〇秒」の出し入れ・文字数、表示位置の変更など）大きさを合わせ直す
+let tkW = 0, tkFitQueued = false;
+if ('ResizeObserver' in window) new ResizeObserver(() => {
+  const w = tkEl.clientWidth;
+  if (!w || w === tkW || tkFitQueued) return;
+  tkW = w;
+  tkFitQueued = true;
+  requestAnimationFrame(() => { tkFitQueued = false; fitTicker(); });
+}).observe(tkEl);
 
 /* ---------------- ステータス表示 ---------------- */
 let loading = false;
@@ -891,8 +904,12 @@ function updateErr(err, e) {
 function renderCountdown(now = Date.now()) {
   const r = pauseReason(now);
   const el = $('countdown');
+  // 「残り時間の表示」OFF のときは、一時停止中・操作中（一時停止）だけ出す（ほかは出さず、その分ティッカーを左に詰める）
+  const pausedNow = r === '一時停止中' || r === '操作中（一時停止）';
+  const show = settings.showCountdown || pausedNow;
+  if (el.hidden === show) el.hidden = !show;
   el.classList.toggle('paused', !!r);
-  setIf(el, 'textContent', r || `残り ${Math.max(0, st.remaining)}秒`);
+  setIf(el, 'textContent', !settings.showCountdown && pausedNow ? '一時停止中' : r || `残り ${Math.max(0, st.remaining)}秒`);
   const icon = st.paused ? '#i-play' : '#i-pause';
   if ($('pauseUse').getAttribute('href') !== icon) $('pauseUse').setAttribute('href', icon);
   $('btnPause').classList.toggle('on', st.paused);
@@ -1007,6 +1024,7 @@ function fillSettings() {
     $('segInterval').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === (['20', '30', '60', '90'].includes(v) ? v : 'custom')));
   };
   $('selOffHours').value = s.offHours;
+  $('chkCountdown').checked = s.showCountdown;
   tfButtons('segLeftTf'); tfButtons('segRightTf');
   seg('segLeftTf', s.leftTf, (v) => { $('segLeftTf').dataset.v = v; periodOptions('selLeftBars', v, D.TF[v].def); });
   seg('segRightTf', s.rightTf, (v) => { $('segRightTf').dataset.v = v; periodOptions('selRightBars', v, D.TF[v].def); });
@@ -1036,6 +1054,7 @@ function formValues() {
   const clamp = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
   s.interval = clamp($('inpInterval').value, 5, 300, 30);
   s.offHours = $('selOffHours').value;
+  s.showCountdown = $('chkCountdown').checked;
   s.leftTf = $('segLeftTf').dataset.v; s.rightTf = $('segRightTf').dataset.v;
   s.leftBars = Number($('selLeftBars').value); s.rightBars = Number($('selRightBars').value);
   s.ind = { ma: $('chkMa').checked, bb: $('chkBb').checked, vol: $('chkVol').checked };
@@ -1090,7 +1109,7 @@ function renderList() {
   const html = list.map((x, i) => `
     <tr data-code="${esc(x.code)}">
       <td class="c-no"><span class="grip" title="ドラッグで並び替え"><svg class="ico"><use href="#i-grip"/></svg></span><span class="no">${String(i + 1).padStart(3, '0')}</span></td>
-      <td class="c-code num">${esc(x.code)}${isIndex(x.code) ? `<span class="tag idx">${kindTag(x.code)}</span>` : isUS(x.code) ? '<span class="tag">米</span>' : ''}${x.tk ? '<span class="tag tk" title="上部ティッカーのために加えた銘柄（表示対象をONにすると、ふつうの登録銘柄になります）">ティッカー</span>' : ''}${noData.has(x.code) ? '<span class="tag nd" title="Yahoo にこの銘柄のデータがありません（上場廃止・コード違いの可能性）。今日は取りに行きません">データなし</span>' : gaveUp.has(x.code) ? '<span class="tag nd" title="取得の失敗が5回続いたため、今日はこの銘柄を取りに行きません（明日また試します）">取得失敗</span>' : ''}</td>
+      <td class="c-code num">${esc(x.code)}${isIndex(x.code) ? `<span class="tag idx">${kindTag(x.code)}</span>` : isUS(x.code) ? '<span class="tag">米</span>' : ''}${x.tk ? '<span class="tag tk" title="ティッカーのために加えた銘柄（表示対象をONにすると、ふつうの登録銘柄になります）">ティッカー</span>' : ''}${noData.has(x.code) ? '<span class="tag nd" title="Yahoo にこの銘柄のデータがありません（上場廃止・コード違いの可能性）。今日は取りに行きません">データなし</span>' : gaveUp.has(x.code) ? '<span class="tag nd" title="取得の失敗が5回続いたため、今日はこの銘柄を取りに行きません（明日また試します）">取得失敗</span>' : ''}</td>
       <td class="c-name"><button class="link rename">${esc(x.name || '（名称未設定）')}</button></td>
       <td class="c-price r"></td>
       <td class="c-target"><div class="tgt-box"><input class="tgt" type="text" autocomplete="off" enterkeyhint="done" placeholder="株価を入力" aria-label="${esc(x.code)} の設定株価"><span class="tgt-dir"></span></div></td>
@@ -1614,6 +1633,8 @@ function renderViewDialog() {
     return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? (settings.tk.pos !== 'off' ? '・表示中' : '・選択中（非表示）') : ''}` : '未登録'}</small></button>`;
   }).join('');
   $('tkPos').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.tk.pos));
+  $('tkAlignRow').hidden = settings.tk.pos !== 'bottom';
+  $('tkAlign').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.tk.align));
   $('tkTone').value = settings.tk.tone;
   $('tkSec').value = String(settings.tk.sec);
   $('tkSec').disabled = settings.tk.sync;
@@ -1633,6 +1654,12 @@ $('tkPos').addEventListener('click', (e) => {
   const v = e.target.closest('button[data-v]')?.dataset.v;
   if (!TK_POS.includes(v) || v === settings.tk.pos) return;
   settings.tk.pos = v;
+  saveTicker();
+});
+$('tkAlign').addEventListener('click', (e) => {
+  const v = e.target.closest('button[data-v]')?.dataset.v;
+  if (!TK_ALIGNS.includes(v) || v === settings.tk.align) return;
+  settings.tk.align = v;
   saveTicker();
 });
 $('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; saveTicker(); });

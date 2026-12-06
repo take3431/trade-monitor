@@ -673,6 +673,8 @@ body:not(.in-settings) .topbar .brand { display: none; }
   display: flex; height: 2.8rem; padding: 0 1rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
+.tk-card[data-align="center"] .rot-item { justify-content: center; }
+.tk-card[data-align="right"] .rot-item { justify-content: flex-end; }
 .ticker {
   flex: 1 1 0; min-width: 0; align-self: stretch; position: relative; overflow: hidden;
   font-size: 1.3rem; font-weight: 700; cursor: default; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
@@ -729,4 +731,10 @@ body:not(.in-settings) .topbar .brand { display: none; }
   .tk-bar { padding: 0 .4rem .3rem; }
   .tk-card { height: 2rem; padding: 0 .7rem; }
   .tk-card .ticker { font-size: 1.05rem; }
+}
+
+/* スマホ（縦・横）：株価・チャート画面の右上の「表示モード・何銘柄目」「日時」は出さない（銘柄名・株価を広く） */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 520px) {
+  .sym-head .sym-meta { display: none; }
+  .sym-head { grid-template-columns: minmax(0, 1fr); }
 }
