@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206151405';
-import * as D from './data.js?v=20261206151405';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206151405';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206151405';
-import { Rotator } from './ticker.js?v=20261206151405';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206151405';
+import * as M from './market.js?v=20261206152424';
+import * as D from './data.js?v=20261206152424';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206152424';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206152424';
+import { Rotator } from './ticker.js?v=20261206152424';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206152424';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -22,6 +22,7 @@ const TK_LABEL = { '^N225': '日経平均', 'NIY=F': '日経先物', '1306': 'TO
   'YM=F': 'NYダウ先物', 'ES=F': 'S&P500先物', 'NQ=F': 'NASDAQ先物' };
 const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて取得に収まる数）
 const TK_SECS = [5, 10, 15, 20, 25, 30];
+const TK_TONES = ['white', 'main', 'sky', 'gold']; // 前日比の色：白（標準）／メイン画面と同じ／オリジナル2種（上部ティッカーだけ）
 
 const DEFAULTS = {
   interval: 30, offHours: 'continue',
@@ -36,7 +37,7 @@ const DEFAULTS = {
   ta: JSON.parse(JSON.stringify(TA_DEFAULT)),
   closeJP: true, closeUS: true, closeSec: 5,
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
-  tk: { pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false },
+  tk: { on: true, pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
 };
 // 画面に出さない固定値
 const CACHE_MIN = 2;      // 場中のキャッシュ有効時間（分）の基本。銘柄数・切り替え間隔に応じて自動で延ばす（dataPlan）
@@ -98,6 +99,8 @@ function cleanSettings(raw) {
     const t = raw.tk && typeof raw.tk === 'object' ? raw.tk : null;
     const codes = (a) => [...new Set((Array.isArray(a) ? a : []).filter((c) => typeof c === 'string' && c.length <= 16))].slice(0, TK_MAX);
     s.tk = {
+      on: t?.on !== false,
+      tone: TK_TONES.includes(t?.tone) ? t.tone : 'white',
       pats: t ? [0, 1, 2].map((i) => codes(t.pats?.[i])) : [TK_DEFAULT.slice(), [], []],
       pat: [1, 2, 3].includes(t?.pat) ? t.pat : 1,
       sec: TK_SECS.includes(t?.sec) ? t.sec : 5,
@@ -373,8 +376,8 @@ function activeCodes() {
 // 上部ティッカーに出す銘柄（選んでいる表示パターンのうち、登録銘柄にあるもの）
 let tkCache = { key: '', codes: [] };
 function tickerCodes() {
-  const pat = tkPattern();
-  const key = `${listVer}|${settings.tk.pat}|${pat.join(',')}`;
+  const pat = settings.tk.on ? tkPattern() : []; // 非表示のときは表示も通信もしない
+  const key = `${listVer}|${settings.tk.on}|${settings.tk.pat}|${pat.join(',')}`;
   if (tkCache.key !== key) {
     const have = new Set(list.map((x) => x.code));
     tkCache = { key, codes: pat.filter((c) => have.has(c)) };
@@ -798,6 +801,7 @@ function tickerNext() { if (!ticker.holds.size) ticker.next(); }
 let tkItemsKey = '';
 function updateTicker() {
   const codes = tickerCodes();
+  tkEl.dataset.tone = settings.tk.tone;
   ticker.setInterval(settings.tk.sync ? 0 : settings.tk.sec * 1000);
   const key = codes.join(',');
   if (key !== tkItemsKey) { tkItemsKey = key; ticker.setItems(codes); fitTicker(); }
@@ -1593,8 +1597,10 @@ function renderViewDialog() {
   $('tkPats').innerHTML = [1, 2, 3].map((n) => {
     const cnt = tkPattern(n).length;
     const on = settings.tk.pat === n;
-    return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? '・表示中' : ''}` : '未登録'}</small></button>`;
+    return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? (settings.tk.on ? '・表示中' : '・選択中（非表示）') : ''}` : '未登録'}</small></button>`;
   }).join('');
+  $('tkOn').checked = settings.tk.on;
+  $('tkTone').value = settings.tk.tone;
   $('tkSec').value = String(settings.tk.sec);
   $('tkSec').disabled = settings.tk.sync;
   $('tkSync').checked = settings.tk.sync;
@@ -1609,6 +1615,8 @@ function saveTicker() {
   applyData();
   renderViewDialog();
 }
+$('tkOn').addEventListener('change', () => { settings.tk.on = $('tkOn').checked; saveTicker(); });
+$('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; saveTicker(); });
 $('tkSec').addEventListener('change', () => { settings.tk.sec = Number($('tkSec').value) || 5; saveTicker(); });
 $('tkSync').addEventListener('change', () => { settings.tk.sync = $('tkSync').checked; saveTicker(); });
 $('tkPats').addEventListener('click', async (e) => {

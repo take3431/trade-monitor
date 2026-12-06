@@ -665,7 +665,7 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
 /* ===== 上部ティッカー（主要指数などを縦スライドで順に表示） =====
    株価・チャート画面ではロゴを出さず、空いた「残り時間」と「一時停止」の間に置く。触っても何も起きない */
 body:not(.in-settings) .topbar .brand { display: none; }
-.ticker + .spacer { display: none; }
+.ticker:not([hidden]) + .spacer { display: none; }
 .ticker {
   flex: 1 1 0; min-width: 0; align-self: stretch; position: relative; overflow: hidden;
   font-size: 1.3rem; font-weight: 700; cursor: default; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
@@ -682,13 +682,19 @@ body:not(.in-settings) .topbar .brand { display: none; }
 @media (prefers-reduced-motion: reduce) { .rot-item { transition: none; } }
 .tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; color: var(--muted); }
 .tk-price, .tk-chg { flex: none; font-variant-numeric: tabular-nums; }
-.tk-chg.up { color: var(--up); }
-.tk-chg.down { color: var(--down); }
-/* 上のバーの中に置くときは、一時停止/再生ボタンのすぐ左に寄せる（縦向きでバーの下の行に置くときは左寄せのまま） */
-.ticker .rot-item { justify-content: flex-end; padding-right: .2rem; }
+/* 前日比の色（上部ティッカーだけ）。標準は白で、メイン画面の赤・緑と見分けやすくする */
+.ticker { --tk-up: var(--text); --tk-down: var(--text); }
+.ticker[data-tone="main"] { --tk-up: var(--up); --tk-down: var(--down); }
+.ticker[data-tone="sky"] { --tk-up: #4cc9f0; --tk-down: #ff9f43; }
+.ticker[data-tone="gold"] { --tk-up: #f5c542; --tk-down: #b892ff; }
+:root[data-theme="light"] .ticker[data-tone="sky"] { --tk-up: #0284c7; --tk-down: #d9480f; }
+:root[data-theme="light"] .ticker[data-tone="gold"] { --tk-up: #a16207; --tk-down: #7c3aed; }
+.tk-chg.up { color: var(--tk-up); }
+.tk-chg.down { color: var(--tk-down); }
 .tk-measure { visibility: hidden; width: max-content; right: auto; transition: none; }
 .tk-opts { margin-top: .3rem; }
-.tk-opts .row { font-size: .9rem; }
+.tk-opts .row, .tk-on { font-size: .9rem; }
+.tk-on { margin-bottom: .4rem; }
 .tk-add { display: flex; gap: .5rem; }
 .tk-add input { flex: 1; min-width: 0; }
 .tag.tk { background: var(--border2); color: var(--text); }
@@ -702,7 +708,6 @@ body:not(.in-settings) .topbar .brand { display: none; }
   body:not(.in-settings) .topbar > .countdown { grid-area: 1 / 2; }
   body:not(.in-settings) .topbar > .controls { grid-area: 1 / 3; }
   .ticker { grid-area: 2 / 1 / 3 / -1; height: 2.6rem; border-top: 1px solid var(--border); }
-  .ticker .rot-item { justify-content: flex-start; padding-right: 0; }
 }
 @media (max-width: 640px) {
   .ticker { height: 2.2rem; font-size: 1.2rem; }
