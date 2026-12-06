@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206163845';
-import * as D from './data.js?v=20261206163845';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206163845';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206163845';
-import { Rotator } from './ticker.js?v=20261206163845';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206163845';
+import * as M from './market.js?v=20261206165234';
+import * as D from './data.js?v=20261206165234';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206165234';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206165234';
+import { Rotator } from './ticker.js?v=20261206165234';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206165234';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -994,6 +994,9 @@ function openSettings() {
   st.settingsOpen = true;
   ticker.hold('settings'); // 設定画面の間は隠れているので動かさない
   st.openSig = viewSig();
+  // 設定画面の間は、株価・チャート画面の大きさを今のまま固定する（裏でチャートの大きさが変わり、戻ったときに一瞬ゆがんで見えないように）
+  const mon = $('monitor');
+  mon.style.flex = `0 0 ${mon.getBoundingClientRect().height}px`;
   document.body.classList.add('in-settings');
   $('settings').classList.remove('is-closed');
   fillSettings();
@@ -1025,8 +1028,14 @@ function closeSettings(apply = false) {
   st.settingsOpen = false;
   ticker.release('settings');
   if (overviewMode) setOverview(false); // 隠れた全銘柄一覧を更新し続けない（チャート一覧のチャートも消す）
+  const mon = $('monitor');
+  const h0 = mon.getBoundingClientRect().height, w0 = mon.clientWidth;
   document.body.classList.remove('in-settings');
-  $('settings').classList.add('is-closed');
+  mon.style.flex = '';
+  // 設定で大きさが変わったとき（ティッカーの位置・文字サイズなど）は、チャートが新しい大きさで描き終わるまで設定画面を残す
+  const resized = Math.abs(mon.getBoundingClientRect().height - h0) > 0.5 || mon.clientWidth !== w0;
+  if (!resized) $('settings').classList.add('is-closed');
+  else requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (!st.settingsOpen) $('settings').classList.add('is-closed'); })));
   st.remaining = settings.interval;
   if (prev !== next) { rebuildCharts(); haveData.clear(); } // 足種が変わったら、裏の取り込みで確認し直す（5分足など）
   const cur = activeCodes().includes(st.code) ? list.find((x) => x.code === st.code) : null;
@@ -1942,20 +1951,33 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
   const wrap = $('tableWrap');
   let d = null;
 
-  const rowsTop = () => new Map([...body.children].map((r) => [r, r.getBoundingClientRect().top]));
-  function animateShift(before) {
-    for (const row of body.children) {
-      if (row === d.ph) continue;
-      const old = before.get(row);
-      const dy = old - row.getBoundingClientRect().top;
-      if (!dy) continue;
+  // 指（マウス）の高さにある行。行の位置は offsetTop（よけるアニメーション中の transform に左右されない）で、二分探索（999行でも軽い）
+  function rowAt(y) {
+    const rows = body.children;
+    if (!rows.length) return null;
+    const base = body.getBoundingClientRect().top - rows[0].offsetTop;
+    let lo = 0, hi = rows.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1, r = rows[mid];
+      const top = base + r.offsetTop;
+      if (y < top) hi = mid - 1;
+      else if (y >= top + r.offsetHeight) lo = mid + 1;
+      else return { row: r, top, h: r.offsetHeight };
+    }
+    return null;
+  }
+  // 行を入れ替えたときに、間の行（画面に見えている分だけ）を滑らかによけさせる
+  function animateShift(rows, before) {
+    rows.forEach((row, k) => {
+      const dy = before[k] - row.getBoundingClientRect().top;
+      if (!dy) return;
       row.style.transition = 'none';
       row.style.transform = `translateY(${dy}px)`;
       requestAnimationFrame(() => {
         row.style.transition = 'transform .18s ease';
         row.style.transform = '';
       });
-    }
+    });
   }
 
   body.addEventListener('pointerdown', (e) => {
@@ -1977,41 +1999,56 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
     document.body.appendChild(ghost);
     requestAnimationFrame(() => ghost.classList.add('lifted'));
     tr.classList.add('drag-placeholder');
-    d = { ph: tr, ghost, id: e.pointerId, y0: e.clientY, top0: rect.top, y: e.clientY, h: rect.height };
+    d = { ph: tr, ghost, id: e.pointerId, y0: e.clientY, top0: rect.top, y: e.clientY, h: rect.height, t: 0, edgeSince: 0 };
     g.setPointerCapture(e.pointerId);
-    d.timer = setInterval(autoScroll, 30);
+    d.raf = requestAnimationFrame(autoScroll);
   });
 
-  function autoScroll() {
+  /* 自動スクロール：表の上端・下端に近づくほど速く（端の帯の中の深さの2乗で加速）、端に置いたままにするとさらに速くなる。
+     表の外（上下）まで指を出すと最高速。毎フレーム、前のフレームからの時間で動かすので滑らか */
+  function autoScroll(now) {
     if (!d) return;
+    d.raf = requestAnimationFrame(autoScroll);
+    const dt = d.t ? Math.min(50, now - d.t) : 16;
+    d.t = now;
     const r = wrap.getBoundingClientRect();
-    let v = 0;
-    if (d.y < r.top + 60) v = -Math.ceil((r.top + 60 - d.y) / 5);
-    else if (d.y > r.bottom - 60) v = Math.ceil((d.y - (r.bottom - 60)) / 5);
-    if (v) { wrap.scrollTop += v; reorder(); }
+    const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight); // 画面に見えている範囲
+    const zone = Math.max(48, Math.min(140, (bottom - top) * 0.22)); // 端の帯（表の高さの約2割）
+    let depth = 0; // 0〜1（帯に入った深さ）
+    if (d.y < top + zone) depth = -Math.min(1, (top + zone - d.y) / zone);
+    else if (d.y > bottom - zone) depth = Math.min(1, (d.y - (bottom - zone)) / zone);
+    if (!depth || (depth < 0 && wrap.scrollTop <= 0) || (depth > 0 && wrap.scrollTop >= wrap.scrollHeight - wrap.clientHeight - 1)) { d.edgeSince = 0; return; }
+    if (!d.edgeSince) d.edgeSince = now;
+    const hold = Math.min(1, (now - d.edgeSince) / 1200); // 端に置き続けると、1.2秒かけて最大2.5倍まで加速
+    const speed = (120 + 2400 * depth * depth) * (1 + 1.5 * hold * Math.abs(depth)); // px/秒（深さ最大で約2500〜6300px/秒）
+    wrap.scrollTop += Math.sign(depth) * speed * dt / 1000;
+    reorder(false);
   }
 
-  function reorder() {
-    const y = d.y;
-    for (const row of body.children) {
-      if (row === d.ph) continue;
-      const r = row.getBoundingClientRect();
-      if (y > r.top && y < r.bottom) {
-        const after = y > r.top + r.height / 2;
-        const target = after ? row.nextSibling : row;
-        if (target !== d.ph && target !== d.ph.nextSibling) {
-          const before = rowsTop(); // 動かす直前の位置（動かさないときは測らない。999行でも指の動きが重くならない）
-          body.insertBefore(d.ph, target);
-          animateShift(before);
-          renumber();
-          d.ghost.querySelector('.no').textContent = d.ph.querySelector('.no').textContent;
-        }
-        break;
-      }
+  function reorder(animate = true) {
+    const hit = rowAt(d.y);
+    if (!hit || hit.row === d.ph) return;
+    const after = d.y > hit.top + hit.h / 2;
+    const target = after ? hit.row.nextSibling : hit.row;
+    if (target === d.ph || target === d.ph.nextSibling) return;
+    // よけさせるのは、入れ替えで動く行のうち画面に見えている分だけ（速くスクロールしている間は動かさない）
+    let moved = [];
+    if (animate) {
+      const rows = [...body.children];
+      const a = rows.indexOf(d.ph), bIdx = target ? rows.indexOf(target) : rows.length;
+      const lo = Math.min(a, bIdx), hi = Math.max(a, bIdx);
+      const wr = wrap.getBoundingClientRect();
+      moved = rows.slice(lo, hi + 1).filter((row) => row !== d.ph && (() => { const t = row.getBoundingClientRect(); return t.bottom > wr.top && t.top < wr.bottom; })());
     }
+    const before = moved.map((row) => row.getBoundingClientRect().top);
+    body.insertBefore(d.ph, target);
+    if (moved.length) animateShift(moved, before);
+    renumber();
+    d.ghost.querySelector('.no').textContent = d.ph.querySelector('.no').textContent;
   }
 
-  body.addEventListener('pointermove', (e) => {
+  // 指の動きは画面全体で受け取る（行を入れ替えるとつかんだ要素の追跡が外れるため、表の外に指を出しても動き続けるように）
+  window.addEventListener('pointermove', (e) => {
     if (!d || e.pointerId !== d.id) return;
     d.y = e.clientY;
     d.ghost.style.top = `${d.top0 + (e.clientY - d.y0)}px`;
@@ -2020,8 +2057,8 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
 
   const end = (e) => {
     if (!d || e.pointerId !== d.id) return;
-    const { ph, ghost, timer } = d;
-    clearInterval(timer);
+    const { ph, ghost, raf } = d;
+    cancelAnimationFrame(raf);
     d = null;
     // 収まる位置へ戻すアニメーション
     const to = ph.getBoundingClientRect();
@@ -2040,8 +2077,8 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
     list.sort((a, b) => pos.get(a.code) - pos.get(b.code));
     saveList();
   };
-  body.addEventListener('pointerup', end);
-  body.addEventListener('pointercancel', end);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
 })();
 
 /* ---------------- 新規登録ダイアログ ----------------

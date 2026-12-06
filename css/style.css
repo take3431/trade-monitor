@@ -157,7 +157,7 @@ body.in-settings .settings-only { display: flex; }
 .btn.block { width: 100%; height: 2.9rem; }
 .btn:disabled { opacity: .45; }
 
-.table-wrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--border); }
+.table-wrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--border); overflow-anchor: none; } /* 並び替え中に行を動かしても、ブラウザがスクロール位置を勝手に戻さないように */
 table.list { width: 100%; border-collapse: collapse; font-size: 1rem; }
 table.list th {
   position: sticky; top: 0; z-index: 1; background: var(--surface2); font-size: .82rem; font-weight: 600;

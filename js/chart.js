@@ -1,9 +1,9 @@
 // 表示レイヤー（ステージ）とチャート描画
 // ステージを2枚重ねておき、非表示側に描画してから切り替えることでチラつきを防ぐ。
-import { TF } from './data.js?v=20261206163845';
-import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261206163845';
-import { smallDigits } from './alerts.js?v=20261206163845';
-import { fmtStamp } from './market.js?v=20261206163845';
+import { TF } from './data.js?v=20261206165234';
+import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261206165234';
+import { smallDigits } from './alerts.js?v=20261206165234';
+import { fmtStamp } from './market.js?v=20261206165234';
 
 const LC = window.LightweightCharts;
 const JST = 9 * 3600;
@@ -283,6 +283,18 @@ const STAGE_HTML = `
   </section>`;
 
 
+// 右上の「表示モード・何銘柄目」「日時」が2段目に回ったことのある画面の幅（これ以下の幅では出さない）
+const META_KEY = 'tm.metaoff.v1';
+let metaOffW = null;
+function metaOffWidth() {
+  if (metaOffW == null) { try { metaOffW = Number(localStorage.getItem(META_KEY)) || 0; } catch { metaOffW = 0; } }
+  return metaOffW;
+}
+function setMetaOffWidth(w) {
+  metaOffW = Math.max(metaOffWidth(), w);
+  try { localStorage.setItem(META_KEY, String(metaOffW)); } catch { /* 保存できなくても、この画面の間は出さない */ }
+}
+
 export class Stage {
   constructor(root) {
     this.root = root;
@@ -300,9 +312,14 @@ export class Stage {
   // 銘柄名が長くて株価と重なる場合だけ、銘柄名の文字を小さくする（最小で元の55%）
   fitTitle() {
     const { title, name, code, qChg, qFlag, quote, meta, head } = this.el;
-    // 右の「表示モード・何銘柄目」「日時」が銘柄名の横に収まらず下の段に回るときは出さない（CSS で消していない画面での保険）
-    head.classList.remove('meta-off');
-    if (meta.offsetParent && meta.offsetTop >= title.offsetTop + title.offsetHeight - 2) head.classList.add('meta-off');
+    // 右の「表示モード・何銘柄目」「日時」が銘柄名の横に収まらず下の段に回るときは出さない（CSS で消していない画面での保険）。
+    // 一度でも2段になった画面の幅（それより狭い幅も）では、その後はずっと出さない（銘柄ごとに出たり消えたりしないように。端末に覚えておく）
+    const w = innerWidth;
+    if (w <= metaOffWidth()) head.classList.add('meta-off');
+    else {
+      head.classList.remove('meta-off');
+      if (meta.offsetParent && meta.offsetTop >= title.offsetTop + title.offsetHeight - 2) { head.classList.add('meta-off'); setMetaOffWidth(w); }
+    }
     name.style.fontSize = '';
     code.style.fontSize = '';
     qChg.style.fontSize = '';
