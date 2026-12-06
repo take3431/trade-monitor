@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261206152424">
+<meta name="app-version" content="20261206153443">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261206152424">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261206152424"></script>
-<script type="module" src="js/gate.js?v=20261206152424"></script>
+<link rel="stylesheet" href="css/style.css?v=20261206153443">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261206153443"></script>
+<script type="module" src="js/gate.js?v=20261206153443"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -54,7 +54,7 @@
     <span id="demoBadge" class="badge" hidden>デモデータ</span>
   </div>
   <div class="countdown" id="countdown"></div>
-  <!-- 上部ティッカー（主要指数などを縦スライドで順に表示。触っても何も起きない） -->
+  <!-- ティッカー（主要指数などを縦スライドで順に表示。触っても何も起きない。設定で上部／下部／非表示） -->
   <div class="ticker main-only" id="ticker" hidden></div>
   <div class="spacer"></div>
   <div class="controls main-only">
@@ -83,6 +83,8 @@
     <p class="muted" id="emptySub">右上のメニュー（≡）から銘柄を登録し、「表示対象」をONにしてください。</p>
   </div>
 </main>
+<!-- ティッカーを「下部」に表示するときの帯（チャートの下。ティッカー本体はここと上のバーの間を移る） -->
+<div class="tk-bar main-only" id="tkBar" hidden><div class="tk-card" id="tkSlot"></div></div>
 
 <div id="settings" class="settings is-closed">
   <section class="card overview" id="overview">
@@ -286,8 +288,8 @@
   </div>
   <h4>お気に入り</h4>
   <div class="vm-favs" id="vmFavs"></div>
-  <h4>上部ティッカー</h4>
-  <label class="row tk-on">上部に指数などを表示する<span class="switch"><input type="checkbox" id="tkOn"><i></i></span></label>
+  <h4>ティッカー</h4>
+  <div class="row tk-on">表示<div class="seg sm" id="tkPos"><button type="button" data-v="top">上部</button><button type="button" data-v="bottom">下部</button><button type="button" data-v="off">非表示</button></div></div>
   <div class="vm-favs" id="tkPats"></div>
   <div class="tk-opts">
     <label class="row">前日比の色

@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206152424';
-import * as D from './data.js?v=20261206152424';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206152424';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206152424';
-import { Rotator } from './ticker.js?v=20261206152424';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206152424';
+import * as M from './market.js?v=20261206153443';
+import * as D from './data.js?v=20261206153443';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206153443';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206153443';
+import { Rotator } from './ticker.js?v=20261206153443';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206153443';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -22,6 +22,7 @@ const TK_LABEL = { '^N225': '日経平均', 'NIY=F': '日経先物', '1306': 'TO
   'YM=F': 'NYダウ先物', 'ES=F': 'S&P500先物', 'NQ=F': 'NASDAQ先物' };
 const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて取得に収まる数）
 const TK_SECS = [5, 10, 15, 20, 25, 30];
+const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上部（上のバー）／下部（チャートの下）／非表示
 const TK_TONES = ['white', 'main', 'sky', 'gold']; // 前日比の色：白（標準）／メイン画面と同じ／オリジナル2種（上部ティッカーだけ）
 
 const DEFAULTS = {
@@ -37,7 +38,7 @@ const DEFAULTS = {
   ta: JSON.parse(JSON.stringify(TA_DEFAULT)),
   closeJP: true, closeUS: true, closeSec: 5,
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
-  tk: { on: true, pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
+  tk: { pos: 'top', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
 };
 // 画面に出さない固定値
 const CACHE_MIN = 2;      // 場中のキャッシュ有効時間（分）の基本。銘柄数・切り替え間隔に応じて自動で延ばす（dataPlan）
@@ -99,7 +100,7 @@ function cleanSettings(raw) {
     const t = raw.tk && typeof raw.tk === 'object' ? raw.tk : null;
     const codes = (a) => [...new Set((Array.isArray(a) ? a : []).filter((c) => typeof c === 'string' && c.length <= 16))].slice(0, TK_MAX);
     s.tk = {
-      on: t?.on !== false,
+      pos: TK_POS.includes(t?.pos) ? t.pos : t?.on === false ? 'off' : 'top', // 以前の ON/OFF の設定も引き継ぐ
       tone: TK_TONES.includes(t?.tone) ? t.tone : 'white',
       pats: t ? [0, 1, 2].map((i) => codes(t.pats?.[i])) : [TK_DEFAULT.slice(), [], []],
       pat: [1, 2, 3].includes(t?.pat) ? t.pat : 1,
@@ -376,8 +377,8 @@ function activeCodes() {
 // 上部ティッカーに出す銘柄（選んでいる表示パターンのうち、登録銘柄にあるもの）
 let tkCache = { key: '', codes: [] };
 function tickerCodes() {
-  const pat = settings.tk.on ? tkPattern() : []; // 非表示のときは表示も通信もしない
-  const key = `${listVer}|${settings.tk.on}|${settings.tk.pat}|${pat.join(',')}`;
+  const pat = settings.tk.pos !== 'off' ? tkPattern() : []; // 非表示のときは表示も通信もしない
+  const key = `${listVer}|${settings.tk.pos !== 'off'}|${settings.tk.pat}|${pat.join(',')}`;
   if (tkCache.key !== key) {
     const have = new Set(list.map((x) => x.code));
     tkCache = { key, codes: pat.filter((c) => have.has(c)) };
@@ -802,10 +803,23 @@ let tkItemsKey = '';
 function updateTicker() {
   const codes = tickerCodes();
   tkEl.dataset.tone = settings.tk.tone;
+  placeTicker(codes.length > 0);
   ticker.setInterval(settings.tk.sync ? 0 : settings.tk.sec * 1000);
   const key = codes.join(',');
   if (key !== tkItemsKey) { tkItemsKey = key; ticker.setItems(codes); fitTicker(); }
   for (const c of codes) ensureQuote(c); // 控えに無い銘柄だけ、保存済みのデータから読む（通信しない）
+}
+// 表示位置：上部は上のバーの「残り〇秒」の右、下部はチャートの下の帯（チャートはその分だけ縦に縮む。左右は同じ大きさのまま）
+function placeTicker(has) {
+  const bottom = settings.tk.pos === 'bottom';
+  const slot = bottom ? $('tkSlot') : $('countdown').parentNode;
+  let moved = false;
+  if (tkEl.parentNode !== slot) {
+    if (bottom) slot.append(tkEl); else $('countdown').after(tkEl);
+    moved = true;
+  }
+  $('tkBar').hidden = !bottom || !has;
+  if (moved) requestAnimationFrame(fitTicker); // 置き場所で空いている幅が変わるため
 }
 // 値が届いたとき：表示中の銘柄なら数字だけ書き換える（同時に切り替える設定のときは、次の切り替えで新しい値を出す）
 function tickerQuote(code) {
@@ -1149,7 +1163,7 @@ $('listBody').addEventListener('click', (e) => {
   }
   if (e.target.closest('.del')) {
     const inTk = settings.tk.pats.some((p) => p.includes(code));
-    ask(`${code} ${item.name} を一覧から削除しますか？${inTk ? '（上部ティッカーの表示パターンからも外します）' : ''}`, { ok: '削除する', danger: true }).then((yes) => {
+    ask(`${code} ${item.name} を一覧から削除しますか？${inTk ? '（ティッカーの表示パターンからも外します）' : ''}`, { ok: '削除する', danger: true }).then((yes) => {
       if (!yes) return;
       list = list.filter((x) => x.code !== code);
       if (inTk) { settings.tk.pats = settings.tk.pats.map((p) => p.filter((c) => c !== code)); save(KEY.settings, settings); }
@@ -1597,9 +1611,9 @@ function renderViewDialog() {
   $('tkPats').innerHTML = [1, 2, 3].map((n) => {
     const cnt = tkPattern(n).length;
     const on = settings.tk.pat === n;
-    return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? (settings.tk.on ? '・表示中' : '・選択中（非表示）') : ''}` : '未登録'}</small></button>`;
+    return `<button type="button" class="vm-fav${cnt ? ' reg' : ''}${on ? ' on' : ''}" data-pat="${n}">表示パターン${n}<small>${cnt ? `${cnt}銘柄${on ? (settings.tk.pos !== 'off' ? '・表示中' : '・選択中（非表示）') : ''}` : '未登録'}</small></button>`;
   }).join('');
-  $('tkOn').checked = settings.tk.on;
+  $('tkPos').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.tk.pos));
   $('tkTone').value = settings.tk.tone;
   $('tkSec').value = String(settings.tk.sec);
   $('tkSec').disabled = settings.tk.sync;
@@ -1615,7 +1629,12 @@ function saveTicker() {
   applyData();
   renderViewDialog();
 }
-$('tkOn').addEventListener('change', () => { settings.tk.on = $('tkOn').checked; saveTicker(); });
+$('tkPos').addEventListener('click', (e) => {
+  const v = e.target.closest('button[data-v]')?.dataset.v;
+  if (!TK_POS.includes(v) || v === settings.tk.pos) return;
+  settings.tk.pos = v;
+  saveTicker();
+});
 $('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; saveTicker(); });
 $('tkSec').addEventListener('change', () => { settings.tk.sec = Number($('tkSec').value) || 5; saveTicker(); });
 $('tkSync').addEventListener('change', () => { settings.tk.sync = $('tkSync').checked; saveTicker(); });
@@ -1625,8 +1644,8 @@ $('tkPats').addEventListener('click', async (e) => {
   const n = Number(b.dataset.pat);
   const cnt = tkPattern(n).length;
   if (!cnt || settings.tk.pat === n) { openFavEditor(n, 'tk'); return; }
-  const r = await ask(`上部ティッカーを「表示パターン${n}」（${cnt}銘柄）にしますか？`, { ok: 'はい', alt: '銘柄設定' });
-  if (r === true) { settings.tk.pat = n; saveTicker(); toast(`上部ティッカーを「表示パターン${n}」にしました`); } else if (r === 'alt') openFavEditor(n, 'tk');
+  const r = await ask(`ティッカーを「表示パターン${n}」（${cnt}銘柄）にしますか？`, { ok: 'はい', alt: '銘柄設定' });
+  if (r === true) { settings.tk.pat = n; saveTicker(); toast(`ティッカーを「表示パターン${n}」にしました`); } else if (r === 'alt') openFavEditor(n, 'tk');
 });
 function setViewMode(mode) {
   if (mode === 'random') { st.randomSeed = 1 + Math.floor(Math.random() * 2 ** 30); st.randomAvoid = null; } // 選び直したら混ぜ直す
@@ -1670,9 +1689,9 @@ function openFavEditor(n, kind = 'fav') {
   favKind = kind;
   const tk = kind === 'tk';
   const sel = new Set(tk ? tkPattern(n) : settings.favs[n - 1] || []);
-  $('favTitle').textContent = tk ? `上部ティッカー 表示パターン${n}の銘柄` : `お気に入り${n}の銘柄`;
+  $('favTitle').textContent = tk ? `ティッカー 表示パターン${n}の銘柄` : `お気に入り${n}の銘柄`;
   $('favHelp').textContent = tk
-    ? '上部ティッカーに順に表示する銘柄にチェックを入れてください（主要指数は先頭にあります）。登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます（登録数に数えます）。'
+    ? 'ティッカーに順に表示する銘柄にチェックを入れてください（主要指数は先頭にあります）。登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます（登録数に数えます）。'
     : '登録銘柄一覧から、このお気に入りで表示する銘柄にチェックを入れてください。';
   $('tkAdd').hidden = !tk;
   $('tkAddCode').value = '';
@@ -1746,7 +1765,7 @@ $('favSave').addEventListener('click', async () => {
     favDlg.close();
     if (!codes.length) { toast(`表示パターン${n}の登録を消しました`); return; }
     if (settings.tk.pat === n) { toast(`表示パターン${n}を更新しました（${codes.length}銘柄）`); return; }
-    const r = await ask(`表示パターン${n}に${codes.length}銘柄を登録しました。上部ティッカーを表示パターン${n}にしますか？`, { ok: 'はい', cancel: 'あとで' });
+    const r = await ask(`表示パターン${n}に${codes.length}銘柄を登録しました。ティッカーを表示パターン${n}にしますか？`, { ok: 'はい', cancel: 'あとで' });
     if (r === true) { settings.tk.pat = n; saveTicker(); }
     return;
   }

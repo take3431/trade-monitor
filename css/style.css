@@ -666,6 +666,13 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
    株価・チャート画面ではロゴを出さず、空いた「残り時間」と「一時停止」の間に置く。触っても何も起きない */
 body:not(.in-settings) .topbar .brand { display: none; }
 .ticker:not([hidden]) + .spacer { display: none; }
+.topbar > .controls { margin-left: auto; } /* 間の空き（spacer）を出さない画面でも、ボタンは右端に */
+/* 「下部」に表示するとき：チャートの下の帯（チャートは帯の分だけ縦に縮む。左右のチャートは同じ大きさのまま）。左寄せ */
+.tk-bar { flex: none; padding: 0 .6rem .6rem; }
+.tk-card {
+  display: flex; height: 2.8rem; padding: 0 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
 .ticker {
   flex: 1 1 0; min-width: 0; align-self: stretch; position: relative; overflow: hidden;
   font-size: 1.3rem; font-weight: 700; cursor: default; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
@@ -707,13 +714,19 @@ body:not(.in-settings) .topbar .brand { display: none; }
   body:not(.in-settings) .topbar > .status { grid-area: 1 / 1; }
   body:not(.in-settings) .topbar > .countdown { grid-area: 1 / 2; }
   body:not(.in-settings) .topbar > .controls { grid-area: 1 / 3; }
-  .ticker { grid-area: 2 / 1 / 3 / -1; height: 2.6rem; border-top: 1px solid var(--border); }
+  .topbar .ticker { grid-area: 2 / 1 / 3 / -1; height: 2.6rem; border-top: 1px solid var(--border); }
 }
 @media (max-width: 640px) {
-  .ticker { height: 2.2rem; font-size: 1.2rem; }
+  .topbar .ticker { height: 2.2rem; font-size: 1.2rem; }
+  .tk-bar { padding: 0 .4rem .4rem; }
+  .tk-card { height: 2.3rem; padding: 0 .7rem; }
+  .tk-card .ticker { font-size: 1.15rem; }
 }
 /* スマホ横：バーが低いので少し小さく。左の「東証・…」は文字の幅だけにして、空きをティッカーに回す */
 @media (orientation: landscape) and (max-height: 520px) {
-  .ticker { font-size: 1.1rem; }
+  .topbar .ticker { font-size: 1.1rem; }
   .status { flex: 0 1 auto; }
+  .tk-bar { padding: 0 .4rem .3rem; }
+  .tk-card { height: 2rem; padding: 0 .7rem; }
+  .tk-card .ticker { font-size: 1.05rem; }
 }
