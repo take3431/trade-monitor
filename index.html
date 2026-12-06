@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261201122330">
+<meta name="app-version" content="20261206150759">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261201122330">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261201122330"></script>
-<script type="module" src="js/gate.js?v=20261201122330"></script>
+<link rel="stylesheet" href="css/style.css?v=20261206150759">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261206150759"></script>
+<script type="module" src="js/gate.js?v=20261206150759"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -54,6 +54,8 @@
     <span id="demoBadge" class="badge" hidden>デモデータ</span>
   </div>
   <div class="countdown" id="countdown"></div>
+  <!-- 上部ティッカー（主要指数などを縦スライドで順に表示。触っても何も起きない） -->
+  <div class="ticker main-only" id="ticker" hidden></div>
   <div class="spacer"></div>
   <div class="controls main-only">
     <button class="tbtn" id="btnPause" title="一時停止/再生 (Space)">
@@ -263,6 +265,7 @@
     <dt>更新間隔</dt><dd id="specLive">取引時間中、同じ銘柄は約2分ごとに最新化</dd>
     <dt>データの遅れ</dt><dd>日本株は約20分遅れ（データが動くのは 9:20〜11:50・12:50〜15:50）。先物・商品は約10分遅れ、各国の指数は約15分遅れ</dd>
     <dt>取引時間外</dt><dd>最新のデータを取得済みなら通信しません</dd>
+    <dt>当日の始値</dt><dd id="specOpen"></dd>
     <dt>通信の上限</dt><dd>1日300回まで（超えたら翌日0時まで保存済みのデータで表示）</dd>
   </dl>
   <h4>最近の通信</h4>
@@ -283,6 +286,15 @@
   </div>
   <h4>お気に入り</h4>
   <div class="vm-favs" id="vmFavs"></div>
+  <h4>上部ティッカー</h4>
+  <div class="vm-favs" id="tkPats"></div>
+  <div class="tk-opts">
+    <label class="row">切り替え間隔
+      <select id="tkSec"><option value="5">5秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option></select>
+    </label>
+    <label class="row">メイン画面の切り替えと同時に切り替える<span class="switch"><input type="checkbox" id="tkSync"><i></i></span></label>
+    <p class="muted small" id="tkSyncNote"></p>
+  </div>
 </dialog>
 
 <dialog id="orderDialog" class="view-dialog">
@@ -307,7 +319,8 @@
     <h3 id="favTitle">お気に入り</h3>
     <button type="button" class="icon-btn" id="btnFavClose" aria-label="閉じる"><svg class="ico"><use href="#i-close"/></svg></button>
   </div>
-  <p class="muted small">登録銘柄一覧から、このお気に入りで表示する銘柄にチェックを入れてください。</p>
+  <p class="muted small" id="favHelp">登録銘柄一覧から、このお気に入りで表示する銘柄にチェックを入れてください。</p>
+  <div class="tk-add" id="tkAdd" hidden><input id="tkAddCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="コードで追加（例: 7203、AAPL、^HSI）" aria-label="追加する銘柄コード"><button type="button" class="btn sm" id="tkAddBtn">追加</button></div>
   <div class="fav-tools"><button type="button" class="btn sm" id="favAll">すべて選ぶ</button><button type="button" class="btn sm" id="favNone">すべて外す</button><span id="favCount" class="muted small"></span></div>
   <div class="fav-list" id="favList"></div>
   <div class="actions">

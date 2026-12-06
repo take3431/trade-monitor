@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive } from './market.js?v=20261201122330';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261201122330';
+import { isFresh, dayKey, dataLive } from './market.js?v=20261206150759';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261206150759';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -43,6 +43,7 @@ const cfg = {
   cap5: 1000,                 // 5分足を取る回数の1日の上限（通信量・回数の上限に収めるため）
   liveAhead: 5,               // 取引時間中、まとめて取得に含めるのは「この先この件数以内に表示する銘柄」だけ
   upcoming: () => [],         // この先表示される銘柄（まとめて取得の対象を選ぶのに使う）
+  tickerCodes: () => [],      // 上部ティッカーに出す銘柄（まとめて取得に相乗りさせる）
 };
 export function configure(o) { Object.assign(cfg, o); }
 
@@ -1102,7 +1103,9 @@ async function fetchApproxOpens(codes, prio) {
 }
 
 // codes をまとめて更新する。まとめて更新できなかった銘柄は Set で返す（呼び出し側が個別に取得）
-async function runBatch(codes, prio) {
+// loose：当日の始値が無くても、前日の終値で代用して更新してよい銘柄（上部ティッカー用。現在値・前日比が分かればよいので、
+//        始値のためだけに1銘柄ずつの通信をしない。代用した始値は約1か月後の補正で正確な値に直す）
+async function runBatch(codes, prio, loose = null) {
   const now = Date.now();
   const bases = new Map();
   for (const c of codes) bases.set(c, await getStored(c, 'base'));
@@ -1117,7 +1120,7 @@ async function runBatch(codes, prio) {
     const x = results.get(ySym(c));
     const base = bases.get(c);
     if (!x || !base?.bars?.length) { leftover.add(c); continue; }
-    const m = mergeSpark(base, x, cfg.approxOpen, c);
+    const m = mergeSpark(base, x, cfg.approxOpen, c, !!loose?.has(c));
     if (m.need === 'open' && cfg.approxOpen) { needOpen.push(c); pending.push([c, x, base]); continue; }
     if (m.need === 'split') {
       // 取り直すまでの間も表示は続けられるよう、データは残したまま「要取り直し」の印を付ける
@@ -1201,6 +1204,55 @@ export async function emergencyRefresh(codes, since) {
 // 当日の足をすでに持っているか（最後の足が20時間以内に始まったもの＝直近の取引日の足）
 const hasTodayBar = (b) => Date.now() - b.bars[b.bars.length - 1][0] * 1000 < 20 * 3600e3;
 
+// 上部ティッカーの銘柄のうち、更新の時期が来ているもの（時期の半分を過ぎたものも、次の通信をまとめるために一緒に）を
+// list に足す（最大20銘柄まで）。足した銘柄は tk にも入れる。due：時期が来ている銘柄があったか
+async function addTickerDue(list, tk, now = Date.now()) {
+  let due = false;
+  for (const c of cfg.tickerCodes()) {
+    if (list.length >= BATCH_MAX) break;
+    if (list.includes(c) || batchWaiters.has(c) || inflight.has(keyOf(c, 'base')) || noDataToday(c) || gaveUpToday(c)) continue;
+    const b = await getStored(c, 'base');
+    if (!b?.bars?.length || needsFull(b, c)) continue; // まだデータの無い銘柄は、裏の取り込みで10年分を取る
+    const ttl = ttlFor(mkt(c), now);
+    if (isFresh(b.fetchedAt, ttl / 2, now, mkt(c))) continue;
+    if (!isFresh(b.fetchedAt, ttl, now, mkt(c))) due = true;
+    list.push(c);
+    tk.add(c);
+  }
+  return due;
+}
+/* 上部ティッカーの更新：表示する銘柄の通信が無い時間帯（夜間・一時停止中など）だけ、ティッカーの銘柄をまとめて1回で更新する。
+   ふだんは個別銘柄の「まとめて取得」に相乗りするので、ここでは通信しないことが多い。
+   更新の間隔は個別銘柄と同じ（銘柄数から決めた間隔。取引時間外の銘柄は取らない）。
+   この先表示する銘柄で更新の時期が来ているものがあれば、同じ通信に入れる。 */
+let tickerBusy = false;
+export async function refreshTicker() {
+  if (tickerBusy || wiped || !isLeader() || isOffline() || cooling() || budgetStatus().over) return;
+  tickerBusy = true;
+  try {
+    const now = Date.now();
+    const list = [], tk = new Set();
+    if (!(await addTickerDue(list, tk, now))) return; // 時期が来た銘柄が無ければ通信しない
+    if (cfg.demo) { for (const c of list) await refreshBase(c, PRIO.prefetch).catch(() => {}); return; }
+    for (const c of cfg.upcoming().slice(0, cfg.liveAhead)) {
+      if (list.length >= BATCH_MAX) break;
+      if (list.includes(c) || batchWaiters.has(c)) continue;
+      const b = await getStored(c, 'base');
+      if (!b?.bars?.length || needsFull(b, c) || isFresh(b.fetchedAt, ttlFor(mkt(c), now), now, mkt(c))) continue;
+      if (!cfg.approxOpen && !hasTodayBar(b)) continue;
+      list.push(c);
+    }
+    const p = runBatch(list, PRIO.prefetch, tk);
+    for (const c of list) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
+    let left;
+    try { left = await p; } finally { for (const c of list) batchWaiters.delete(c); }
+    // まとめて更新できなかったティッカーの銘柄（足りない日がある・分割など）は、1銘柄ずつ不足分を取る
+    for (const c of left) if (tk.has(c)) await refreshBase(c, PRIO.prefetch).catch(() => {});
+  } catch { /* 次の機会に */ } finally {
+    tickerBusy = false;
+  }
+}
+
 async function refreshViaBatch(code, prio) {
   if (batchWaiters.has(code)) return batchWaiters.get(code);
   const now = Date.now();
@@ -1223,7 +1275,10 @@ async function refreshViaBatch(code, prio) {
     if (!cfg.approxOpen && !hasTodayBar(b)) continue; // その銘柄を表示するときに個別に取得する
     list.push(c);
   }
-  const p = runBatch(list, prio);
+  // 上部ティッカーの銘柄も、更新の時期が来ていれば同じ通信に入れる（ティッカーのためだけの通信を減らす）
+  const tk = new Set();
+  await addTickerDue(list, tk, now);
+  const p = runBatch(list, prio, tk);
   // 一緒に更新を待っている銘柄用。まとめて取得が失敗しても「誰も受け取らない失敗」にならないよう、受け取り口を付けておく
   for (const c of list) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
   try { await p; } finally { for (const c of list) batchWaiters.delete(c); }

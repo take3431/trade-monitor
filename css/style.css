@@ -661,3 +661,51 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
 .ov-chg .pct-r { margin-left: .35rem; }
 .ov-chg .ov-time { margin-left: auto; }
 @media (max-width: 400px) { .ov-chg { font-size: .8rem; } .ov-chg .pct-r { margin-left: .25rem; } }
+
+/* ===== 上部ティッカー（主要指数などを縦スライドで順に表示） =====
+   株価・チャート画面ではロゴを出さず、空いた「残り時間」と「一時停止」の間に置く。触っても何も起きない */
+body:not(.in-settings) .topbar .brand { display: none; }
+.ticker + .spacer { display: none; }
+.ticker {
+  flex: 1 1 0; min-width: 0; align-self: stretch; position: relative; overflow: hidden;
+  font-size: 1.3rem; font-weight: 700; cursor: default; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  --rot-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 縦スライド：次の項目は下（75%）から上がって定位置へ、表示中の項目は上（−75%）へ抜けながら消える */
+.rot-item {
+  position: absolute; inset: 0; display: flex; align-items: center; gap: .55em; white-space: nowrap;
+  transition: transform .7s var(--rot-ease), opacity .7s var(--rot-ease); will-change: transform, opacity;
+}
+.rot-enter { transform: translateY(75%); opacity: 0; }
+.rot-show { transform: translateY(0); opacity: 1; }
+.rot-leave { transform: translateY(-75%); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .rot-item { transition: none; } }
+.tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; color: var(--muted); }
+.tk-price, .tk-chg { flex: none; font-variant-numeric: tabular-nums; }
+.tk-chg.up { color: var(--up); }
+.tk-chg.down { color: var(--down); }
+.tk-measure { visibility: hidden; width: max-content; right: auto; transition: none; }
+.tk-opts { margin-top: .3rem; }
+.tk-opts .row { font-size: .9rem; }
+.tk-add { display: flex; gap: .5rem; }
+.tk-add input { flex: 1; min-width: 0; }
+.tag.tk { background: var(--border2); color: var(--text); }
+/* 縦向き（スマホ・タブレット）：上のバーに十分な空きが無いので、ティッカーはバーの下の行に
+   （設定画面では出さないので、設定画面の位置は変わらない） */
+@media (max-width: 640px), (orientation: portrait) and (max-width: 1000px) {
+  body:not(.in-settings) .topbar {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: var(--top-h) auto; row-gap: 0; height: auto;
+  }
+  body:not(.in-settings) .topbar > .status { grid-area: 1 / 1; }
+  body:not(.in-settings) .topbar > .countdown { grid-area: 1 / 2; }
+  body:not(.in-settings) .topbar > .controls { grid-area: 1 / 3; }
+  .ticker { grid-area: 2 / 1 / 3 / -1; height: 2.6rem; border-top: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  .ticker { height: 2.2rem; font-size: 1.2rem; }
+}
+/* スマホ横：バーが低いので少し小さく。左の「東証・…」は文字の幅だけにして、空きをティッカーに回す */
+@media (orientation: landscape) and (max-height: 520px) {
+  .ticker { font-size: 1.1rem; }
+  .status { flex: 0 1 auto; }
+}
