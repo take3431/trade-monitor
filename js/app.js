@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206154756';
-import * as D from './data.js?v=20261206154756';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206154756';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206154756';
-import { Rotator } from './ticker.js?v=20261206154756';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206154756';
+import * as M from './market.js?v=20261206155358';
+import * as D from './data.js?v=20261206155358';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206155358';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206155358';
+import { Rotator } from './ticker.js?v=20261206155358';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206155358';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -824,6 +824,7 @@ function placeTicker(has) {
   $('tkBar').hidden = !bottom || !has;
   $('tkSlot').dataset.align = settings.tk.align;
   if (moved) requestAnimationFrame(fitTicker); // 置き場所で空いている幅が変わるため
+  fitStatus();
 }
 // 値が届いたとき：表示中の銘柄なら数字だけ書き換える（同時に切り替える設定のときは、次の切り替えで新しい値を出す）
 function tickerQuote(code) {
@@ -849,7 +850,7 @@ function fitTicker() {
   tkMeasure.remove();
   if (widest > w) tkEl.style.fontSize = `${Math.max(11, Math.floor(max * (w - 2) / widest * 10) / 10)}px`;
 }
-if (document.fonts?.ready) document.fonts.ready.then(fitTicker).catch(() => {});
+if (document.fonts?.ready) document.fonts.ready.then(() => { statusKey = ''; fitStatus(); fitTicker(); }).catch(() => {});
 // 空いている幅が変わったら（「残り〇秒」の出し入れ・文字数、表示位置の変更など）大きさを合わせ直す
 let tkW = 0, tkFitQueued = false;
 if ('ResizeObserver' in window) new ResizeObserver(() => {
@@ -861,6 +862,32 @@ if ('ResizeObserver' in window) new ResizeObserver(() => {
 }).observe(tkEl);
 
 /* ---------------- ステータス表示 ---------------- */
+/* 「東証・取引開始前」「米国・休場日」などの部分の幅を、出る可能性がある文字のうち一番長いものに合わせて固定する
+   （文字数が変わるたびに、右のティッカーの位置がずれないように）。ティッカーが同じ行にあるときだけ。
+   対象は自動切替で出る銘柄の市場（その市場の取引時間の段階すべて）。 */
+let statusKey = '', statusMeasure = null;
+function fitStatus() {
+  if (document.body.classList.contains('in-settings')) return; // 設定画面の間は測らない（閉じたときに測り直す）
+  const el = $('statusText');
+  const bar = $('countdown').parentNode;
+  const sameRow = tkEl.parentNode === bar && !tkEl.hidden && getComputedStyle(bar).display !== 'grid';
+  const markets = sameRow ? [...new Set(activeCodes().map((c) => marketOf(c)))].sort() : [];
+  if (sameRow && !markets.length) markets.push('JP');
+  const key = sameRow ? `${markets.join(',')}|${getComputedStyle(el).fontSize}|${bar.clientWidth}` : '';
+  if (key === statusKey) return;
+  statusKey = key;
+  if (!sameRow) { el.style.minWidth = ''; return; }
+  if (!statusMeasure) { statusMeasure = document.createElement('span'); statusMeasure.setAttribute('aria-hidden', 'true'); statusMeasure.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;'; }
+  el.parentNode.append(statusMeasure);
+  let w = 0;
+  for (const m of markets) for (const t of M.phaseTexts(m)) {
+    statusMeasure.textContent = `${M.MARKET_LABEL[m] || '東証'}・${t}`;
+    w = Math.max(w, statusMeasure.getBoundingClientRect().width);
+  }
+  statusMeasure.remove();
+  el.style.minWidth = `${Math.ceil(w)}px`;
+}
+
 let loading = false;
 function setLoading(v) { loading = v; updateStatus(); }
 
@@ -872,7 +899,7 @@ function updateStatus(now = Date.now()) {
   const dot = $('statusDot');
   const err = st.lastError;
   setIf(dot, 'className', `dot ${err ? 'err' : ph.open ? 'ok' : 'closed'}${loading ? ' busy' : ''}`);
-  setIf($('statusText'), 'textContent', `${M.MARKET_LABEL[m] || '東証'}・${ph.open ? `接続中（${ph.label}）` : ph.label}`);
+  setIf($('statusText'), 'textContent', `${M.MARKET_LABEL[m] || '東証'}・${M.phaseText(ph)}`);
   const e = stages[front].entries?.[settings.leftTf] || stages[front].entries?.[settings.rightTf];
   const ns = D.netStats();
   const b = D.budgetStatus();
@@ -2198,7 +2225,7 @@ renderCountdown();
 setInterval(tick, 1000);
 keepAwake();
 // 画面の向き・大きさが変わったら銘柄名の文字サイズを調整し直す
-window.addEventListener('resize', () => { stages.forEach((s) => s.fitTitle()); fitTicker(); if (overviewMode && ovCharts) ocAspect(); });
+window.addEventListener('resize', () => { stages.forEach((s) => s.fitTitle()); fitStatus(); fitTicker(); if (overviewMode && ovCharts) ocAspect(); });
 
 /* ---------------- 長時間運用のための見守り ----------------
    ・表示中のはずの銘柄が画面に出ていない状態が続いたら、描き直す
