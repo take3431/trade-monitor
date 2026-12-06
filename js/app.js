@@ -1,9 +1,9 @@
-import * as M from './market.js?v=20261206155358';
-import * as D from './data.js?v=20261206155358';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206155358';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206155358';
-import { Rotator } from './ticker.js?v=20261206155358';
-import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206155358';
+import * as M from './market.js?v=20261206160754';
+import * as D from './data.js?v=20261206160754';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261206160754';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261206160754';
+import { Rotator } from './ticker.js?v=20261206160754';
+import { lookupName, searchLocal, loadDict, dictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261206160754';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -674,11 +674,13 @@ async function prefetch(code) {
   }
 }
 
+const CD_TEXTS = ['設定中', '一時停止中', '操作中', '待機中']; // 「残り〇秒」の場所に出る文字（幅をそろえるのに使う）
+const CD_OFFHOURS = '時間外停止';
 function pauseReason(now) {
   if (st.settingsOpen) return '設定中';
   if (st.paused) return '一時停止中';
-  if (now < st.touchUntil) return '操作中（一時停止）';
-  if (settings.offHours === 'stop' && !marketsInList().some((m) => M.marketPhase(now, m).open)) return '時間外のため停止中';
+  if (now < st.touchUntil) return '操作中';
+  if (settings.offHours === 'stop' && !marketsInList().some((m) => M.marketPhase(now, m).open)) return CD_OFFHOURS;
   if (document.hidden) return '待機中';
   return null;
 }
@@ -862,30 +864,53 @@ if ('ResizeObserver' in window) new ResizeObserver(() => {
 }).observe(tkEl);
 
 /* ---------------- ステータス表示 ---------------- */
-/* 「東証・取引開始前」「米国・休場日」などの部分の幅を、出る可能性がある文字のうち一番長いものに合わせて固定する
-   （文字数が変わるたびに、右のティッカーの位置がずれないように）。ティッカーが同じ行にあるときだけ。
+/* 上のバーの「東証・取引開始前」などと「残り〇秒」：文字数が変わっても、右のティッカーの位置が変わらないようにする。
+   「残り〇秒」は「東証・…」のすぐ右に付いて動き、その右に、出る可能性がある一番長い表示（「残り〇秒」を出す設定なら
+   その一番長い表示も足した幅）との差の分だけ空きを入れる。ティッカーが同じ行にあるときだけ。
    対象は自動切替で出る銘柄の市場（その市場の取引時間の段階すべて）。 */
-let statusKey = '', statusMeasure = null;
+let statusKey = '', statusMeasure = null, statusMax = 0, cdMax = 0, alignKey = '';
+function measureTexts(parent, className, texts) {
+  if (!statusMeasure) { statusMeasure = document.createElement('span'); statusMeasure.setAttribute('aria-hidden', 'true'); }
+  statusMeasure.className = className;
+  statusMeasure.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;margin:0;';
+  parent.append(statusMeasure);
+  let w = 0;
+  for (const t of texts) { statusMeasure.textContent = t; w = Math.max(w, statusMeasure.getBoundingClientRect().width); }
+  statusMeasure.remove();
+  return Math.ceil(w);
+}
 function fitStatus() {
   if (document.body.classList.contains('in-settings')) return; // 設定画面の間は測らない（閉じたときに測り直す）
-  const el = $('statusText');
-  const bar = $('countdown').parentNode;
+  const el = $('statusText'), cd = $('countdown');
+  const bar = cd.parentNode;
   const sameRow = tkEl.parentNode === bar && !tkEl.hidden && getComputedStyle(bar).display !== 'grid';
   const markets = sameRow ? [...new Set(activeCodes().map((c) => marketOf(c)))].sort() : [];
   if (sameRow && !markets.length) markets.push('JP');
-  const key = sameRow ? `${markets.join(',')}|${getComputedStyle(el).fontSize}|${bar.clientWidth}` : '';
-  if (key === statusKey) return;
-  statusKey = key;
-  if (!sameRow) { el.style.minWidth = ''; return; }
-  if (!statusMeasure) { statusMeasure = document.createElement('span'); statusMeasure.setAttribute('aria-hidden', 'true'); statusMeasure.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;'; }
-  el.parentNode.append(statusMeasure);
-  let w = 0;
-  for (const m of markets) for (const t of M.phaseTexts(m)) {
-    statusMeasure.textContent = `${M.MARKET_LABEL[m] || '東証'}・${t}`;
-    w = Math.max(w, statusMeasure.getBoundingClientRect().width);
+  const key = sameRow ? `${markets.join(',')}|${getComputedStyle(el).fontSize}|${getComputedStyle(cd).fontSize}|${settings.showCountdown}|${settings.interval}|${settings.offHours}` : '';
+  if (key !== statusKey) {
+    statusKey = key;
+    if (sameRow) {
+      statusMax = measureTexts(el.parentNode, '', markets.flatMap((m) => M.phaseTexts(m).map((t) => `${M.MARKET_LABEL[m] || '東証'}・${t}`)));
+      cdMax = settings.showCountdown ? measureTexts(bar, 'countdown', [`残り ${settings.interval}秒`, ...CD_TEXTS, ...(settings.offHours === 'stop' ? [CD_OFFHOURS] : [])]) : 0;
+    }
   }
-  statusMeasure.remove();
-  el.style.minWidth = `${Math.ceil(w)}px`;
+  alignKey = '';
+  alignTop();
+}
+function alignTop() {
+  const el = $('statusText'), cd = $('countdown'), box = $('status');
+  if (!statusKey) {
+    if (cd.style.marginRight || box.style.marginRight) { cd.style.marginRight = ''; box.style.marginRight = ''; }
+    return;
+  }
+  const k = `${el.textContent}|${cd.hidden}|${cd.textContent}|${statusKey}`;
+  if (k === alignKey) return;
+  alignKey = k;
+  let pad = Math.max(0, statusMax - el.getBoundingClientRect().width);
+  if (settings.showCountdown && !cd.hidden) pad += Math.max(0, cdMax - cd.getBoundingClientRect().width);
+  else if (settings.showCountdown) pad += (parseFloat(getComputedStyle(cd.parentNode).columnGap) || 0) + cdMax;
+  const px = `${Math.round(pad * 10) / 10}px`;
+  if (cd.hidden) { box.style.marginRight = px; cd.style.marginRight = ''; } else { cd.style.marginRight = px; box.style.marginRight = ''; }
 }
 
 let loading = false;
@@ -920,6 +945,7 @@ function updateStatus(now = Date.now()) {
   updateErr(err, e);
 }
 function updateErr(err, e) {
+  alignTop();
   const errEl = $('errText');
   setIf(errEl, 'hidden', !err || !!err.budget || !!err.quiet);
   if (err) {
@@ -931,8 +957,8 @@ function updateErr(err, e) {
 function renderCountdown(now = Date.now()) {
   const r = pauseReason(now);
   const el = $('countdown');
-  // 「残り時間の表示」OFF のときは、一時停止中・操作中（一時停止）だけ出す（ほかは出さず、その分ティッカーを左に詰める）
-  const pausedNow = r === '一時停止中' || r === '操作中（一時停止）';
+  // 「残り時間の表示」OFF のときは、一時停止中・操作中だけ（「一時停止中」と）出す（ほかは出さず、その分ティッカーを左に詰める）
+  const pausedNow = r === '一時停止中' || r === '操作中';
   const show = settings.showCountdown || pausedNow;
   if (el.hidden === show) el.hidden = !show;
   el.classList.toggle('paused', !!r);
@@ -940,6 +966,7 @@ function renderCountdown(now = Date.now()) {
   const icon = st.paused ? '#i-play' : '#i-pause';
   if ($('pauseUse').getAttribute('href') !== icon) $('pauseUse').setAttribute('href', icon);
   $('btnPause').classList.toggle('on', st.paused);
+  alignTop();
 }
 
 function toast(msg) {

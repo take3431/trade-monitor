@@ -3,7 +3,7 @@ const H = 3600e3;
 const MIN = 60e3;
 
 // 休場日は js/holidays.js（tools/gen-holidays.py で生成、2040年まで）
-import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261206155358';
+import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261206160754';
 
 // 前場 9:00-11:30 / 後場 12:30-15:30（分単位）
 const AM = [540, 690];
@@ -163,18 +163,21 @@ export function marketPhase(now = Date.now(), market = 'JP') {
   return { open: false, code: 'closed', label: '閉場中' };
 }
 
-// 上のバーの「東証・取引開始前」などの後ろ半分。取引中は「接続中（…）」。長くなりすぎないよう「取引中（短縮取引）」は「短縮取引」、「取引中（24時間）」は「24時間」と出す
+// 上のバーの「東証・取引開始前」などの後ろ半分。取引中は「接続中（…）」。長い表示は短くする
+// （暗号資産の「取引中（24時間）」→「接続中」、米国の「取引中（短縮取引）」→「接続中（短縮）」、「取引時間外」→「時間外」、「週末の休み」→「週末休み」）
+const SHORT = { '取引中（24時間）': '', '取引中（短縮取引）': '短縮', '取引時間外': '時間外', '週末の休み': '週末休み' };
 export function phaseText(ph) {
-  return ph.open ? `接続中（${ph.label.replace(/^取引中（(.+)）$/, '$1')}）` : ph.label;
+  const l = SHORT[ph.label] ?? ph.label;
+  return ph.open ? (l ? `接続中（${l}）` : '接続中') : l;
 }
 // 出る可能性のある phaseText のすべて（marketPhase と同じ分け方）。上のバーのこの部分の幅をそろえるのに使う
 export function phaseTexts(market = 'JP') {
   const on = (label) => phaseText({ open: true, label });
   if (market === 'US') return ['休場日', '取引開始前', on('取引中'), on('取引中（短縮取引）'), '閉場中'];
   if (market === 'C') return [on('取引中（24時間）')];
-  if (market === 'FUT') return ['週末の休み', '休日', '休憩中', on('取引中')];
-  if (isFxLike(market)) return ['週末の休み', '休日', on('取引中')];
-  if (SESSIONS[market]) return SESSIONS[market].windows ? [on('取引中'), '取引時間外'] : ['休場日', '取引開始前', on('取引中'), '閉場中'];
+  if (market === 'FUT') return [phaseText({ label: '週末の休み' }), '休日', '休憩中', on('取引中')];
+  if (isFxLike(market)) return [phaseText({ label: '週末の休み' }), '休日', on('取引中')];
+  if (SESSIONS[market]) return SESSIONS[market].windows ? [on('取引中'), phaseText({ label: '取引時間外' })] : ['休場日', '取引開始前', on('取引中'), '閉場中'];
   return ['休場日', '取引開始前', on('前場'), '昼休み', on('後場'), '閉場中'];
 }
 
