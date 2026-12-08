@@ -1,10 +1,10 @@
-import * as M from './market.js?v=20261208111103';
-import * as D from './data.js?v=20261208111103';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208111103';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208111103';
-import { Rotator } from './ticker.js?v=20261208111103';
-import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences } from './speech.js?v=20261208111103';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208111103';
+import * as M from './market.js?v=20261208111826';
+import * as D from './data.js?v=20261208111826';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208111826';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208111826';
+import { Rotator } from './ticker.js?v=20261208111826';
+import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261208111826';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208111826';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -800,7 +800,9 @@ async function announce(which, n225, topix) {
   playAlarm(1, 'speech'); // 控えめなチャイム（1回）
   await new Promise((r) => setTimeout(r, 1900));
   if (alarmPlaying() && alarmKind() === 'alert') return false;
-  return speak(lines);
+  const r = await speak(lines);
+  if (!r.ok && r.error !== 'stopped') toast(speechErrorText(r.error)); // 声が出せなかったときは、理由を画面に出す
+  return r.ok;
 }
 function voiceDisable() {
   const on = $('chkVoiceOn').checked;
@@ -1441,7 +1443,7 @@ $('chkVoiceOn').addEventListener('change', voiceDisable);
 // 試聴：今の日経平均・TOPIX(ETF) を取得して（30秒以内に取ったものはそのまま使う）、今の値を読む
 let voiceTesting = false;
 $('btnVoiceTest').addEventListener('click', async () => {
-  primeSpeech();
+  primeSpeech(true); // 押した瞬間に読み上げを使えるようにしておく（iPhone などは、触れた瞬間でないと許可されない）
   if (isSpeaking()) { stopSpeech(); return; }
   if (voiceTesting) return;
   voiceTesting = true;
@@ -1454,7 +1456,8 @@ $('btnVoiceTest').addEventListener('click', async () => {
       q[c] = await D.peekQuote(c);
     }
   } finally { voiceTesting = false; }
-  const ok = await announce('now', q['^N225'] || null, q['1306'] || null);
+  // 東証の取引時間中なら今の値（〜ています）、それ以外は直近の終値（〜ました）として読む
+  const ok = await announce(['am', 'lunch', 'pm'].includes(M.marketPhase(Date.now(), 'JP').code) ? 'now' : 'last', q['^N225'] || null, q['1306'] || null);
   if (ok === null && want.length) toast('今の値を取得できませんでした。通信の状態を確認してください');
   else if (!want.length) toast('読み上げる対象（日経平均・TOPIX）を選んでください');
 });
