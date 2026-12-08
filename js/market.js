@@ -2,8 +2,9 @@
 const H = 3600e3;
 const MIN = 60e3;
 
-// 休場日は js/holidays.js（tools/gen-holidays.py で生成、2040年まで）
-import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261206165234';
+// 休場日は js/holidays.js（tools/gen-holidays.py で生成、2050年まで）
+import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE, CALENDAR_LAST_YEAR } from './holidays.js?v=20261208105537';
+export { CALENDAR_LAST_YEAR };
 
 // 前場 9:00-11:30 / 後場 12:30-15:30（分単位）
 const AM = [540, 690];
@@ -28,9 +29,15 @@ export function dayKey(t) {
   return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 }
 
+/* 休場日で判定するか（設定画面の「休場日カレンダー」）。OFF にすると土日だけを休みとみなす
+   （祝日に取引する・計算の予定日がずれた などのときに使う） */
+const useHol = { jp: true, us: true };
+export function setHolidayJudge({ jp = true, us = true } = {}) { useHol.jp = !!jp; useHol.us = !!us; }
+
 export function isTradingDay(y, m, d) {
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   if (dow === 0 || dow === 6) return false;
+  if (!useHol.jp) return true;
   if ((m === 1 && d <= 3) || (m === 12 && d === 31)) return false;
   return !HOLIDAYS.has(`${y}-${pad(m)}-${pad(d)}`);
 }
@@ -136,6 +143,12 @@ export function jpOpenToday(now = Date.now()) {
   const p = jst(now);
   if (!isTradingDay(p.y, p.m, p.d)) return 0;
   return Date.UTC(p.y, p.m - 1, p.d) - 9 * H + AM[0] * MIN;
+}
+// 今日の前場（'am'：11:30）・後場（'pm'：15:30）の終わりの時刻。今日が休場日なら 0
+export function jpSessionEnd(now = Date.now(), which = 'pm') {
+  const p = jst(now);
+  if (!isTradingDay(p.y, p.m, p.d)) return 0;
+  return Date.UTC(p.y, p.m - 1, p.d) - 9 * H + (which === 'am' ? AM[1] : PM[1]) * MIN;
 }
 /* 東証の値幅制限（基準値段＝前日終値ごとの、1日に動ける幅）。ストップ高・ストップ安の判定に使う。
    ※制限値幅の拡大（連続してストップ高・安になったとき等）は考えない */
@@ -278,13 +291,14 @@ function et(t) {
   return { dow, key, min: (Number(o.hour) % 24) * 60 + Number(o.minute) };
 }
 // 米国の取引日か（土日・休場日を除く）と、その日の引けの時刻（分）
-const usTradingDay = (p) => p.dow !== 0 && p.dow !== 6 && !US_HOLIDAYS.has(p.key);
-const usCloseMin = (p) => (US_EARLY_CLOSE.has(p.key) ? 780 : 960); // 短縮取引日は 13:00
+const usTradingDay = (p) => p.dow !== 0 && p.dow !== 6 && !(useHol.us && US_HOLIDAYS.has(p.key));
+const usEarly = (p) => useHol.us && US_EARLY_CLOSE.has(p.key);
+const usCloseMin = (p) => (usEarly(p) ? 780 : 960); // 短縮取引日は 13:00
 function usPhase(now) {
   const p = et(now);
   if (!usTradingDay(p)) return { open: false, code: 'holiday', label: '休場日' };
   if (p.min < 570) return { open: false, code: 'pre', label: '取引開始前' };
-  if (p.min < usCloseMin(p)) return { open: true, code: 'open', label: US_EARLY_CLOSE.has(p.key) ? '取引中（短縮取引）' : '取引中' };
+  if (p.min < usCloseMin(p)) return { open: true, code: 'open', label: usEarly(p) ? '取引中（短縮取引）' : '取引中' };
   return { open: false, code: 'closed', label: '閉場中' };
 }
 // 直近の引け（16:00 ET、短縮取引日は 13:00）。日単位でさかのぼって探す

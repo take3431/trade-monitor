@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """js/holidays.js（東証・米国市場の休場日／短縮取引日）を作る。
 
-    python3 tools/gen-holidays.py [最終年]   # 既定 2040
+    python3 tools/gen-holidays.py [最終年]   # 既定 2050
+
+あわせて js/holiday-names.js（設定画面の「休場日カレンダー」で使う祝日の名前）も作る。
 
 東証：祝日法（固定日・ハッピーマンデー・振替休日・国民の休日）と春分/秋分の天文計算式から算出。
       年末年始（12/31〜1/3）はアプリ側で判定する。
@@ -17,7 +19,7 @@ import pathlib
 import sys
 
 FIRST = 2025
-LAST = int(sys.argv[1]) if len(sys.argv) > 1 else 2040
+LAST = int(sys.argv[1]) if len(sys.argv) > 1 else 2050
 D = dt.date
 day = dt.timedelta(days=1)
 
@@ -34,23 +36,33 @@ def last_weekday(y, m, wd):
 
 
 # ---------------- 日本 ----------------
-def jp_holidays(y):
+def jp_named(y):
+    """{日付: 祝日名}（土日も含む。年末年始は別）"""
     k = y - 1980
     spring = math.floor(20.8431 + 0.242194 * k - math.floor(k / 4))
     autumn = math.floor(23.2488 + 0.242194 * k - math.floor(k / 4))
-    h = {D(y, 1, 1), nth_weekday(y, 1, 0, 2), D(y, 2, 11), D(y, 2, 23), D(y, 3, spring), D(y, 4, 29),
-         D(y, 5, 3), D(y, 5, 4), D(y, 5, 5), nth_weekday(y, 7, 0, 3), D(y, 8, 11), nth_weekday(y, 9, 0, 3),
-         D(y, 9, autumn), nth_weekday(y, 10, 0, 2), D(y, 11, 3), D(y, 11, 23)}
+    h = {D(y, 1, 1): '元日', nth_weekday(y, 1, 0, 2): '成人の日', D(y, 2, 11): '建国記念の日', D(y, 2, 23): '天皇誕生日',
+         D(y, 3, spring): '春分の日', D(y, 4, 29): '昭和の日', D(y, 5, 3): '憲法記念日', D(y, 5, 4): 'みどりの日',
+         D(y, 5, 5): 'こどもの日', nth_weekday(y, 7, 0, 3): '海の日', D(y, 8, 11): '山の日', nth_weekday(y, 9, 0, 3): '敬老の日',
+         D(y, 9, autumn): '秋分の日', nth_weekday(y, 10, 0, 2): 'スポーツの日', D(y, 11, 3): '文化の日', D(y, 11, 23): '勤労感謝の日'}
     for d in sorted(h):  # 国民の休日（祝日に挟まれた平日）
         if d + 2 * day in h and d + day not in h and (d + day).weekday() != 6:
-            h.add(d + day)
-    for d in sorted(h):  # 振替休日
+            h[d + day] = '国民の休日'
+    for d in sorted(h):  # 振替休日（日曜の祝日の後の、最初の祝日でない日）
         if d.weekday() == 6:
             n = d + day
             while n in h:
                 n += day
-            h.add(n)
-    return sorted(d for d in h if d.weekday() < 5 and not ((d.month == 1 and d.day <= 3) or (d.month == 12 and d.day == 31)))
+            h[n] = '振替休日'
+    return h
+
+
+def year_end(d):
+    return (d.month == 1 and d.day <= 3) or (d.month == 12 and d.day == 31)
+
+
+def jp_holidays(y):
+    return sorted(d for d in jp_named(y) if d.weekday() < 5 and not year_end(d))
 
 
 # ---------------- 米国 ----------------
@@ -70,11 +82,20 @@ def observed(d, new_year=False):
     return d
 
 
-def us_holidays(y):
+US_NAMES = ['元日', 'キング牧師記念日', '大統領の日', '聖金曜日', '戦没将兵追悼記念日', 'ジューンティーンス', '独立記念日',
+            '労働者の日', '感謝祭', 'クリスマス']
+
+
+def us_named(y):
+    """{休場日: 名前}（土日に当たる祝日は振替後の日。元日が土曜なら休場なし）"""
     h = [observed(D(y, 1, 1), True), nth_weekday(y, 1, 0, 3), nth_weekday(y, 2, 0, 3), easter(y) - 2 * day,
          last_weekday(y, 5, 0), observed(D(y, 6, 19)), observed(D(y, 7, 4)), nth_weekday(y, 9, 0, 1),
          nth_weekday(y, 11, 3, 4), observed(D(y, 12, 25))]
-    return sorted(d for d in h if d)
+    return {d: nm for d, nm in zip(h, US_NAMES) if d}
+
+
+def us_holidays(y):
+    return sorted(us_named(y))
 
 
 def us_early(y, hol):
@@ -122,7 +143,30 @@ export const US_EARLY_CLOSE = new Set([
 
 export const CALENDAR_LAST_YEAR = {LAST};
 """
-(pathlib.Path(__file__).resolve().parent.parent / 'js' / 'holidays.js').write_text(out, encoding='utf-8')
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+(ROOT / 'js' / 'holidays.js').write_text(out, encoding='utf-8')
+
+# 祝日の名前（設定画面のカレンダー用。開いたときだけ読み込む）：'MM-DD名前' を年ごとに並べる
+def names_js():
+    jp_rows, us_rows = [], []
+    for y in range(FIRST, LAST + 1):
+        jn = jp_named(y)
+        jp_rows.append(f"  {y}: '" + ','.join(f"{d.strftime('%m%d')}{jn[d]}" for d in jp_holidays(y)) + "',")
+        un = us_named(y)
+        ue = us_early(y, set(un))
+        us_rows.append(f"  {y}: '" + ','.join(f"{d.strftime('%m%d')}{un[d]}" for d in sorted(un)) + "|" + ','.join(d.strftime('%m%d') for d in ue) + "',")
+    return f"""// 自動生成ファイル（tools/gen-holidays.py）。直接編集しないでください。
+// 休場日の名前（設定画面の「休場日カレンダー」用）。'MMDD名前' をカンマ区切り。米国は '|' の後ろが短縮取引日（13:00終了）
+export const JP_NAMES = {{
+{chr(10).join(jp_rows)}
+}};
+export const US_NAMES = {{
+{chr(10).join(us_rows)}
+}};
+"""
+
+
+(ROOT / 'js' / 'holiday-names.js').write_text(names_js(), encoding='utf-8')
 print(f'JP {len(jp)}日, US {len(us)}日, 短縮 {len(early)}日 ({FIRST}-{LAST})')
 for y in (2025, 2026):
     print(y, 'US', [d.strftime('%m/%d') for d in us_holidays(y)])

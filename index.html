@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261206165234">
+<meta name="app-version" content="20261208105537">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261206165234">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261206165234"></script>
-<script type="module" src="js/gate.js?v=20261206165234"></script>
+<link rel="stylesheet" href="css/style.css?v=20261208105537">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261208105537"></script>
+<script type="module" src="js/gate.js?v=20261208105537"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -200,6 +200,26 @@
         </label>
       </section>
 
+      <section>
+        <h3>市場終了時の読み上げ</h3>
+        <p class="muted small">前場の終わり（11:30）・大引け（15:30）のあと、引けの値がそろった時点（ふつうは 11:50・15:50 ごろ）で、チャイムのあとに日経平均と TOPIX を読み上げます。各1日1回。TOPIX は連動ETF（1306）の前日比で代用します。※音を出すには、ページを開いたあと一度画面に触れておく必要があります。</p>
+        <div class="row">読み上げを使う<span class="chime-ctl"><button type="button" class="btn sm" id="btnVoiceTest">試聴</button><label class="switch"><input type="checkbox" id="chkVoiceOn"><i></i></label></span></div>
+        <div class="row">前場の終了時（11:30）<label class="switch"><input type="checkbox" id="chkVoiceAM"><i></i></label></div>
+        <div class="row">後場の終了時（15:30）<label class="switch"><input type="checkbox" id="chkVoicePM"><i></i></label></div>
+        <div class="row">日経平均を読む<label class="switch"><input type="checkbox" id="chkVoiceN225"><i></i></label></div>
+        <div class="row">TOPIX を読む<label class="switch"><input type="checkbox" id="chkVoiceTopix"><i></i></label></div>
+      </section>
+
+      <section>
+        <h3>休場日カレンダー（2050年まで）</h3>
+        <div class="row">日本（東証）の休場日で判定<label class="switch"><input type="checkbox" id="chkHolJP"><i></i></label></div>
+        <div class="row">米国（NYSE・NASDAQ）の休場日で判定<label class="switch"><input type="checkbox" id="chkHolUS"><i></i></label></div>
+        <p class="muted small">OFF にすると、その市場は土日だけを休みとみなします（取引時間の表示・自動更新・市場の開始/終了の音・読み上げの判定に使います）。</p>
+        <div class="row hol-pick"><select id="selHolMkt"><option value="jp">日本（東証）</option><option value="us">米国（NYSE・NASDAQ）</option></select><select id="selHolYear"></select></div>
+        <ul class="hol-list" id="holList"></ul>
+        <p class="muted small">祝日法（振替休日・国民の休日を含む）と取引所の規則から計算した予定日です。春分・秋分の日や米国の休場日は、毎年の発表で確定します。</p>
+      </section>
+
       <section id="transferSection" hidden>
         <h3>ホーム画面アプリへの引き継ぎ</h3>
         <p class="muted small">Safari とホーム画面のアプリでは、保存場所が別になります。移すときは、Safari 側で「コピー」→ アプリ側で「貼り付け」をしてください。</p>
@@ -294,11 +314,12 @@
   </label>
   <div class="vm-favs" id="tkPats"></div>
   <div class="tk-opts">
-    <label class="row">前日比の色
-      <select id="tkTone"><option value="white">白（標準）</option><option value="main">メイン画面と同じ（赤・緑）</option><option value="sky">上昇=水色・下落=オレンジ</option><option value="gold">上昇=黄・下落=紫</option></select>
+    <label class="row">配色（前日比の色）
+      <select id="tkTone"><option value="white">白（標準）</option><option value="main">騰落カラーと同じ（赤・緑）</option><option value="sky">上昇=水色・下落=オレンジ</option><option value="gold">上昇=黄・下落=紫</option><option value="emerald">上昇=エメラルド・下落=ローズ</option><option value="navy">上昇=赤・下落=ネイビーブルー</option></select>
     </label>
+    <label class="row">この配色を株価・チャート・一覧にも使う<span class="switch"><input type="checkbox" id="tkToneAll"><i></i></span></label>
     <label class="row">切り替え間隔
-      <select id="tkSec"><option value="5">5秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option></select>
+      <span class="tk-sec"><input type="number" id="tkSecIn" min="1" max="300" step="1" inputmode="numeric" aria-label="切り替え間隔（秒）" hidden><select id="tkSec"><option value="1">1秒</option><option value="2">2秒</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option><option value="custom">カスタム（1〜300秒）</option></select></span>
     </label>
     <label class="row">メイン画面の切り替えと同時に切り替える<span class="switch"><input type="checkbox" id="tkSync"><i></i></span></label>
     <p class="muted small" id="tkSyncNote"></p>

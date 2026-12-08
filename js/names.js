@@ -156,7 +156,7 @@ export const yahooJpUrl = (code) => `https://finance.yahoo.co.jp/quote/${encodeU
 export const JP_RE = /^[0-9][0-9A-Z]{3}$/;
 export const US_RE = /^[A-Z][A-Z0-9]{0,5}(-[A-Z])?$/;
 
-import { US, US_TOP } from './us-names.js?v=20261206165234';
+import { US, US_TOP } from './us-names.js?v=20261208105537';
 
 export const US_NAMES = Object.fromEntries(Object.entries(US).map(([k, v]) => [k, v[0]]));
 
@@ -209,7 +209,7 @@ function buildIndex() {
 export function loadDict() {
   if (jp) return Promise.resolve(jp);
   if (!jpLoading) {
-    jpLoading = fetch('data/jp-stocks.json?v=20261206165234')
+    jpLoading = fetch('data/jp-stocks.json?v=20261208105537')
       .then((r) => r.json())
       .then((j) => { jp = j.list; buildIndex(); return jp; })
       .catch(() => { jpLoading = null; return {}; });
@@ -217,6 +217,37 @@ export function loadDict() {
   return jpLoading;
 }
 export const dictReady = () => !!index;
+
+/* 米国の全上場銘柄（NASDAQ・NYSE など約1.2万件。tools/update-us-stocks.py で作る data/us-stocks.json）。
+   日本語名のある主要銘柄（us-names.js）は上の一覧が優先。ここにはそれ以外を、英語名とティッカーで持つ。
+   大きいので、銘柄の登録画面を開いたときに初めて読み込む */
+let usFull = null;   // ティッカー -> [英語名, 上場先, ETFか]
+let usIndex = null;  // 検索用（読み込み時に1回だけ作る）
+let usLoading = null;
+export function loadUSDict() {
+  if (usIndex) return Promise.resolve(true);
+  if (!usLoading) {
+    usLoading = fetch('data/us-stocks.json?v=20261208105537')
+      .then((r) => r.json())
+      .then((j) => {
+        const full = new Map();
+        const rows = [];
+        j.list.forEach(([code, name, ex], i) => {
+          const etf = ex >= 10;
+          const market = etf ? '米国ETF' : j.ex[ex % 10] || '米国';
+          full.set(code, [name, market, etf]);
+          if (US[code]) return; // 日本語名のある銘柄は、元の一覧で探す
+          // 規模の目安：時価総額順で上位1000社は東証の中型株と同じ扱い。それ以外とETFはその下
+          rows.push({ code, name, market, size: etf || i >= 1000 ? 4 : 3, rank: 1000 + i, k: norm(name), r: [code.replace(/-/g, '')], minor: etf });
+        });
+        usFull = full; usIndex = rows;
+        return true;
+      })
+      .catch(() => { usLoading = null; return false; });
+  }
+  return usLoading;
+}
+export const usDictReady = () => !!usIndex;
 
 // 並べ替え（名前順）用の読み。日本株は辞書の読み（カタカナ）、それ以外は表示名
 export function readingOf(code, name) {
@@ -229,7 +260,7 @@ export function readingOf(code, name) {
 
 export function lookupName(code) {
   if (isIndex(code)) return INDICES[code][0];
-  if (isUS(code)) return US_NAMES[code] || '';
+  if (isUS(code)) return US_NAMES[code] || usFull?.get(code)?.[0] || '';
   return jp?.[code]?.[0] || '';
 }
 
@@ -256,6 +287,18 @@ export function searchLocal(q, limit = 30) {
     else if (n2 && n2.length >= 3 && (x.k2.includes(n2) || x.r2.some((r) => r.includes(n2)))) score = 5;
     else continue;
     hits.push({ code: x.code, name: x.name, market: x.market, size: x.size, rank: x.rank, score: score * 10 + (x.minor ? 5 : 0) });
+  }
+  // 米国の全銘柄（英字の入力のときだけ。2文字までは前方一致だけにして、候補が多くなりすぎないようにする）
+  if (usIndex && /^[A-Z0-9]/.test(n) && !/[^\x00-\x7F]/.test(n)) {
+    for (const x of usIndex) {
+      let score;
+      if (x.code === n || x.r[0] === n || x.k === n) score = 0;
+      else if (x.r[0].startsWith(n)) score = 1;
+      else if (x.k.startsWith(n)) score = 2;
+      else if (n.length >= 3 && x.k.includes(n)) score = 3;
+      else continue;
+      hits.push({ code: x.code, name: x.name, market: x.market, size: x.size, rank: x.rank, score: score * 10 + (x.minor ? 5 : 0) });
+    }
   }
   // 同じ一致度なら、規模の大きい会社（TOPIX Core30 → Large70 → Mid400 → …）、次に社名の短いものを上に
   // 米国株は時価総額の大きい順

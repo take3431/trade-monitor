@@ -16,6 +16,7 @@ export class Rotator {
     this.el = el;
     this.render = render || ((item, node) => { node.textContent = String(item); });
     this.interval = interval;
+    this.baseDuration = duration;
     this.duration = duration;
     this.items = [];
     this.index = -1;
@@ -25,6 +26,7 @@ export class Rotator {
     this.left = 0;         // 止めたときの残り時間
     this.holds = new Set(); // 止めている理由（hover・hidden・外から）
     el.classList.add('rot');
+    this.fitDuration();
     // マウスを乗せたら止める（タッチの「乗せた扱い」では止めない：指を離した後も止まったままにならないように）
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.hold('hover'); });
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.release('hover'); });
@@ -47,8 +49,17 @@ export class Rotator {
   }
 
   setInterval(ms) {
+    if (ms === this.interval) return; // 同じ間隔なら数え直さない（値の更新のたびに切り替えが遅れないように）
     this.interval = ms;
+    this.fitDuration();
     this.schedule();
+  }
+
+  // 動きの長さ：間隔が短いとき（1〜2秒など）は、動きが重ならないよう間隔の4割までに縮める（最短0.25秒）
+  fitDuration() {
+    const ms = this.interval ? Math.max(250, Math.min(this.baseDuration, this.interval * 0.4)) : this.baseDuration;
+    this.duration = ms;
+    this.el.style.setProperty('--rot-dur', `${ms}ms`);
   }
 
   // 表示中の項目の中身だけを描き直す（数値が変わったときなど）

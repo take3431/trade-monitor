@@ -1,9 +1,9 @@
 // 表示レイヤー（ステージ）とチャート描画
 // ステージを2枚重ねておき、非表示側に描画してから切り替えることでチラつきを防ぐ。
-import { TF } from './data.js?v=20261206165234';
-import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261206165234';
-import { smallDigits } from './alerts.js?v=20261206165234';
-import { fmtStamp } from './market.js?v=20261206165234';
+import { TF } from './data.js?v=20261208105537';
+import { isUS, isIndex, yahooJpUrl } from './names.js?v=20261208105537';
+import { smallDigits } from './alerts.js?v=20261208105537';
+import { fmtStamp } from './market.js?v=20261208105537';
 
 const LC = window.LightweightCharts;
 const JST = 9 * 3600;
@@ -28,7 +28,7 @@ function cssVar(name) {
 export function themeColors() {
   return {
     bg: cssVar('--chart-bg'), text: cssVar('--chart-text'), grid: cssVar('--chart-grid'),
-    border: cssVar('--border'), up: cssVar('--up'), down: cssVar('--down'),
+    border: cssVar('--border'), up: cssVar('--cup'), down: cssVar('--cdown'), // ローソク足は塗りの色（配色を「メイン画面にも使う」ときはその配色）
     ma1: cssVar('--ma1'), ma2: cssVar('--ma2'), ma3: cssVar('--ma3'), bb: cssVar('--bb'), cross: cssVar('--muted'),
   };
 }
