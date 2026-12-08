@@ -1,10 +1,10 @@
-import * as M from './market.js?v=20261208111826';
-import * as D from './data.js?v=20261208111826';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208111826';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208111826';
-import { Rotator } from './ticker.js?v=20261208111826';
-import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261208111826';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208111826';
+import * as M from './market.js?v=20261208113026';
+import * as D from './data.js?v=20261208113026';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208113026';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208113026';
+import { Rotator } from './ticker.js?v=20261208113026';
+import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261208113026';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208113026';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -1102,7 +1102,7 @@ function openSettings() {
 // apply = false：× や「戻る」。右側の変更は捨てる（銘柄の登録・並び替えなどは、その場で保存済みなので反映される）
 // 自動切替の対象・順番に関わる設定（これが変わったら、閉じたときに表示中の銘柄の「何銘柄目」も描き直す）
 function viewSig() { return JSON.stringify([settings.viewMode, settings.order, settings.shuffleSeed, settings.favs, list.map((x) => (x.enabled ? x.code : `-${x.code}`))]); }
-function closeSettings(apply = false) {
+function closeSettings(apply = false, { code: want = null } = {}) {
   const prev = JSON.stringify({ tf: [settings.leftTf, settings.rightTf, settings.leftBars, settings.rightBars], ind: settings.ind, ta: settings.ta, t: settings.theme, c: settings.colorMode, f: settings.font });
   if (apply) readSettings();
   save(KEY.settings, settings);
@@ -1125,7 +1125,8 @@ function closeSettings(apply = false) {
   else requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (!st.settingsOpen) $('settings').classList.add('is-closed'); })));
   st.remaining = settings.interval;
   if (prev !== next) { rebuildCharts(); haveData.clear(); } // 足種が変わったら、裏の取り込みで確認し直す（5分足など）
-  const cur = activeCodes().includes(st.code) ? list.find((x) => x.code === st.code) : null;
+  // want：一覧で押した銘柄（表示対象OFFでも、その銘柄を表示する。次の切り替えからはふだんの順番に戻る）
+  const cur = (want && list.find((x) => x.code === want)) || (activeCodes().includes(st.code) ? list.find((x) => x.code === st.code) : null);
   const code = cur ? cur.code : neighbor(1);
   // 表示設定・順番・お気に入りを変えたときは、同じ銘柄でも描き直す（「お気に入り1 3/5」などの表示をすぐ新しい設定に）
   if (code) {
@@ -1266,10 +1267,11 @@ function renderList() {
     <tr data-code="${esc(x.code)}">
       <td class="c-no"><span class="grip" title="ドラッグで並び替え"><svg class="ico"><use href="#i-grip"/></svg></span><span class="no">${String(i + 1).padStart(3, '0')}</span></td>
       <td class="c-code num">${esc(x.code)}${isIndex(x.code) ? `<span class="tag idx">${kindTag(x.code)}</span>` : isUS(x.code) ? '<span class="tag">米</span>' : ''}${x.tk ? '<span class="tag tk" title="ティッカーのために加えた銘柄（表示対象をONにすると、ふつうの登録銘柄になります）">ティッカー</span>' : ''}${noData.has(x.code) ? '<span class="tag nd" title="Yahoo にこの銘柄のデータがありません（上場廃止・コード違いの可能性）。今日は取りに行きません">データなし</span>' : gaveUp.has(x.code) ? '<span class="tag nd" title="取得の失敗が5回続いたため、今日はこの銘柄を取りに行きません（明日また試します）">取得失敗</span>' : ''}</td>
-      <td class="c-name"><button class="link rename">${esc(x.name || '（名称未設定）')}</button></td>
+      <td class="c-name"><span class="nm-code num">${esc(x.code)}</span><button type="button" class="link go" title="この銘柄のチャートを表示">${esc(x.name || '（名称未設定）')}</button></td>
       <td class="c-price r"></td>
       <td class="c-target"><div class="tgt-box"><input class="tgt" type="text" autocomplete="off" enterkeyhint="done" placeholder="株価を入力" aria-label="${esc(x.code)} の設定株価"><span class="tgt-dir"></span></div></td>
       <td class="c-alert"><label class="switch"><input type="checkbox" class="alert-tg" aria-label="${esc(x.code)} のアラート"><i></i></label></td>
+      <td class="c-edit"><button type="button" class="icon-btn rename" aria-label="${esc(x.code)} の表示名を変更" title="表示名を変更"><svg class="ico"><use href="#i-pencil"/></svg></button></td>
       <td class="c-sw"><label class="switch"><input type="checkbox" class="toggle" ${x.enabled ? 'checked' : ''}><i></i></label></td>
       <td class="c-del"><button class="icon-btn danger del" aria-label="削除"><svg class="ico"><use href="#i-trash"/></svg></button><button class="icon-btn clr" aria-label="${esc(x.code)} の設定株価を消す" title="設定株価を消す"><svg class="ico"><use href="#i-eraser"/></svg></button></td>
     </tr>`);
@@ -1347,12 +1349,17 @@ $('listBody').addEventListener('click', (e) => {
       if (inTk) updateTicker();
     });
   } else if (e.target.closest('.rename')) {
+    // 鉛筆：表示名の変更（空にすると、辞書の名前に戻す）
     ask(`${code} の表示名`, { input: item.name || '' }).then((name) => {
-      if (name == null) return;
-      item.name = name.trim();
+      if (name == null || !list.includes(item)) return; // 入力中に削除された などのときは何もしない
+      item.name = name.trim() || lookupName(code) || '';
       saveList();
       renderList();
+      if (st.code === code && stages[front].entries) stages[front].code = null; // チャート画面の銘柄名も新しくする
+      tickerQuote(code);
     });
+  } else if (e.target.closest('.go')) {
+    openFromList(code);
   }
 });
 
@@ -1781,6 +1788,27 @@ function updateTile(code) {
   const el = $('ovGrid').querySelector(`[data-code="${CSS.escape(code)}"]`);
   if (el) { el.outerHTML = tileHtml(x); fitChg($('ovGrid').querySelector(`[data-code="${CSS.escape(code)}"]`)); }
 }
+/* 登録銘柄一覧で銘柄名を押したら、その銘柄の株価・チャートの画面へ（表示対象OFFの銘柄も表示する）。
+   保存していない設定の変更があるときは、保存するかどうかを先に聞く（黙って捨てないように） */
+let openingFromList = false;
+async function openFromList(code) {
+  if (openingFromList || !st.settingsOpen || !list.some((x) => x.code === code)) return;
+  openingFromList = true;
+  try {
+    let apply = false;
+    if (!$('btnSave').hidden) {
+      const r = await ask('保存していない設定の変更があります。', { ok: '保存して移動', alt: '保存せずに移動', cancel: 'キャンセル' });
+      if (!r) return;
+      apply = r === true;
+    }
+    if (!st.settingsOpen || !list.some((x) => x.code === code)) return;
+    if (overviewMode) setOverview(false);
+    st.code = code;
+    persistState();
+    closeSettings(apply, { code });
+  } finally { openingFromList = false; }
+}
+
 // タイルを押したら、その銘柄のチャートへ（チャート一覧のカードは押しても移らない）
 $('ovGrid').addEventListener('click', (e) => {
   const t = e.target.closest('.ov-tile');

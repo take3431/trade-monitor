@@ -185,7 +185,7 @@ body.in-settings .settings-only { display: flex; }
 .table-wrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--border); overflow-anchor: none; } /* 並び替え中に行を動かしても、ブラウザがスクロール位置を勝手に戻さないように */
 table.list { width: 100%; border-collapse: collapse; font-size: 1rem; }
 table.list th {
-  position: sticky; top: 0; z-index: 1; background: var(--surface2); font-size: .82rem; font-weight: 600;
+  white-space: nowrap; position: sticky; top: 0; z-index: 1; background: var(--surface2); font-size: .82rem; font-weight: 600;
   text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--border);
 }
 table.list td { padding: .45rem .6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -198,6 +198,13 @@ table.list tr.dragging { background: color-mix(in srgb, var(--accent) 18%, var(-
 .c-name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
 .link { background: none; border: 0; padding: 0; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .c-sw { width: 6rem; text-align: center; }
+.c-edit { width: 2.8rem; text-align: center; padding-left: 0 !important; padding-right: 0 !important; }
+.c-edit .icon-btn { width: 2.2rem; height: 2.2rem; color: var(--muted); border-color: transparent; background: transparent; }
+.c-edit .icon-btn:hover { color: var(--text); }
+.c-name .go { cursor: pointer; color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 55%, transparent); text-underline-offset: .2em; }
+.c-name .go:hover { color: var(--accent); }
+.nm-code { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .c-del { width: 3.2rem; text-align: center; }
 .hint { margin: 0; padding: .4rem .8rem; font-size: .75rem; border-top: 1px solid var(--border); }
 
@@ -217,6 +224,8 @@ table.list tr.dragging { background: color-mix(in srgb, var(--accent) 18%, var(-
 .col { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; margin: .45rem 0; }
 .row input[type=number] { width: 5.5rem; }
 .row.off { opacity: .45; }
+.row > select, .row .tk-sec select { min-width: 0; flex: 0 1 auto; max-width: 100%; text-overflow: ellipsis; }
+.row .nw { flex: none; white-space: nowrap; } /* 設定の行の見出し：折り返さない（選択ボックスのほうを縮める） */
 input[type=number], input[type=url], input:not([type]), select {
   height: 2.2rem; padding: 0 .6rem; border-radius: 7px; border: 1px solid var(--border2); background: var(--bg);
   -webkit-user-select: text; user-select: text; min-width: 0;
@@ -227,7 +236,8 @@ select { padding-right: 1.6rem; }
 .seg button:last-child { border-right: 0; }
 .seg button.on { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 #segInterval { display: grid; grid-template-columns: repeat(5, 1fr); }
-#segInterval button { padding-left: .2rem; padding-right: .2rem; }
+#segInterval button { padding-left: .2rem; padding-right: .2rem; white-space: nowrap; min-width: 0; }
+#segInterval { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.3fr); } /* 「カスタム」は折り返さず、少し広く */
 .seg.sm button { padding: .35rem .5rem; font-size: .78rem; }
 .checks { display: flex; flex-wrap: wrap; gap: .4rem .9rem; font-size: .82rem; }
 .checks label { display: inline-flex; align-items: center; gap: .3rem; }
@@ -311,7 +321,8 @@ tr.drag-placeholder td > * { visibility: hidden; }
 .net-dialog { width: min(46rem, 94vw); max-height: 88vh; display: none; flex-direction: column; gap: .6rem; overflow: hidden; }
 .net-dialog[open] { display: flex; }
 .net-head { display: flex; align-items: center; justify-content: space-between; }
-.net-head h3 { margin: 0; }
+.net-head h3 { margin: 0; min-width: 0; }
+.net-head { gap: .5rem; }
 .net-dialog h4 { margin: .2rem 0 0; font-size: .9rem; }
 .net-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
 .net-summary > div { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; display: flex; flex-direction: column; }
@@ -356,7 +367,7 @@ body.locked > *:not(#gate):not(svg) { visibility: hidden; }
 
 /* ===== アラート設定（一覧の切り替え） ===== */
 .settings:not(.alert-mode) :is(.c-price, .c-target, .c-alert, #alertPanel, .alert-hint, .clr) { display: none; }
-.settings.alert-mode :is(.c-sw, #mainPanel, .list-hint, .del) { display: none; }
+.settings.alert-mode :is(.c-sw, .c-edit, #mainPanel, .list-hint, .del) { display: none; }
 .icon-btn.clr { color: var(--muted); }
 .icon-btn.clr:disabled { opacity: .3; }
 #btnAlertMode[aria-pressed="true"], #btnOvChart[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); box-shadow: 0 0 0 1px var(--accent); }
@@ -557,10 +568,20 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
   .list-actions .vm-current:empty { display: none; }
   table.list { font-size: .88rem; }
   table.list .c-code .tag { display: block; width: fit-content; margin: .1rem 0 0; }
-  table.list .c-name .link { display: inline-block; max-width: max(4rem, calc(100vw - 16.8rem)); white-space: nowrap; vertical-align: middle; }
-  .settings.alert-mode table.list .c-name .link { max-width: 6rem; }
-  .settings.alert-mode .c-no .no { display: none; }
-  .settings.alert-mode .c-no { width: 2rem; }
+  table.list .c-name .link { display: inline-block; max-width: max(4rem, calc(100vw - 19rem)); white-space: nowrap; vertical-align: middle; }
+  .c-edit { width: 2.2rem; }
+  .c-edit .icon-btn { width: 2rem; height: 2rem; }
+  table.list td.c-del, table.list td.c-edit { padding-left: 0; padding-right: 0; }
+  .c-del .icon-btn { width: 2rem; height: 2rem; }
+  table.list th { white-space: nowrap; }
+  .net-head h3 { font-size: .95rem; }
+  /* アラート設定：順番・コードの列を出さず、コードは銘柄名の上に小さく（横にはみ出さないように） */
+  .settings.alert-mode :is(.c-no, .c-code) { display: none; }
+  .settings.alert-mode .nm-code { display: block; font-size: .7rem; color: var(--muted); line-height: 1.2; }
+  .settings.alert-mode table.list .c-name .link { max-width: max(5rem, calc(100vw - 17.5rem)); }
+  .settings.alert-mode .c-target { width: 6.2rem; }
+  .settings.alert-mode .c-price { width: 4.4rem; }
+  .settings.alert-mode .c-del { width: 2.3rem; }
   .switch { width: 2.6rem; height: 1.5rem; }
   .switch i::after { width: 1.1rem; height: 1.1rem; }
   .switch input:checked + i::after { transform: translateX(1.1rem); }
@@ -725,7 +746,7 @@ body:not(.in-settings) .topbar .brand { display: none; }
 .tk-opts .row, .tk-on { font-size: .9rem; }
 .tk-on { margin-bottom: .4rem; }
 .tk-add { display: flex; gap: .5rem; }
-.tk-sec { display: inline-flex; gap: .4rem; align-items: center; }
+.tk-sec { display: inline-flex; gap: .4rem; align-items: center; min-width: 0; flex: 0 1 auto; }
 .tk-sec input { width: 4.5rem; }
 .tk-add input { flex: 1; min-width: 0; }
 .tag.tk { background: var(--border2); color: var(--text); }
@@ -763,3 +784,19 @@ body:not(.in-settings) .topbar .brand { display: none; }
 }
 .sym-head.meta-off .sym-meta { display: none; }
 .sym-head.meta-off { grid-template-columns: minmax(0, 1fr); }
+.lbl-nw { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* とても狭い画面（幅370px以下）：順番の数字は出さない（つまみで並び替えはできる）。アラート設定では現在値の列も出さない */
+@media (max-width: 370px) {
+  table.list .c-no .no { display: none; }
+  .c-no { width: 1.9rem; }
+  table.list .c-name .link { max-width: max(4rem, calc(100vw - 16.4rem)); }
+  .settings.alert-mode .c-price { display: none; }
+  .settings.alert-mode table.list .c-name .link { max-width: max(5rem, calc(100vw - 13rem)); }
+}
+/* タブレット縦（幅641〜900px）のアラート設定：設定株価・銘柄名の列を少し詰めて、横にはみ出さないように */
+@media (min-width: 641px) and (max-width: 900px) {
+  .settings.alert-mode .c-target { width: 8rem; }
+  .settings.alert-mode .c-name { max-width: 10rem; }
+  .settings.alert-mode .c-price { width: 5.5rem; }
+}

@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261208111826">
+<meta name="app-version" content="20261208113026">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261208111826">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261208111826"></script>
-<script type="module" src="js/gate.js?v=20261208111826"></script>
+<link rel="stylesheet" href="css/style.css?v=20261208113026">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261208113026"></script>
+<script type="module" src="js/gate.js?v=20261208113026"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -36,6 +36,7 @@
   <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M16.2 3.8l4 4a1.5 1.5 0 0 1 0 2.1L11 19H6.5l-2.7-2.7a1.5 1.5 0 0 1 0-2.1L14.1 3.8a1.5 1.5 0 0 1 2.1 0zM9 9l6 6M11 19h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
@@ -120,7 +121,7 @@
         <thead><tr>
           <th class="c-no">順番</th><th class="c-code">コード</th><th class="c-name">銘柄名</th>
           <th class="c-price r">現在値</th><th class="c-target">設定株価</th><th class="c-alert">アラート</th>
-          <th class="c-sw">表示対象</th><th class="c-del"></th>
+          <th class="c-edit"><span class="sr-only">名前の変更</span></th><th class="c-sw">表示対象</th><th class="c-del"></th>
         </tr></thead>
         <tbody id="listBody"></tbody>
       </table>
@@ -177,7 +178,7 @@
       <section>
         <h3>表示・動作設定</h3>
         <label class="row">ダークモード<span class="switch"><input type="checkbox" id="chkDark"><i></i></span></label>
-        <label class="row">騰落カラー
+        <label class="row"><span class="nw">騰落カラー</span>
           <select id="selColor"><option value="jp">上昇=赤・下落=緑</option><option value="us">上昇=緑・下落=赤</option><option value="sky">上昇=水色・下落=オレンジ</option><option value="gold">上昇=黄・下落=紫</option><option value="emerald">上昇=エメラルド・下落=ローズ</option><option value="navy">上昇=赤・下落=ネイビーブルー</option></select>
         </label>
         <div class="row">文字サイズ<div class="seg sm" id="segFont"><button data-v="l">大</button><button data-v="m">中</button><button data-v="s">小</button></div></div>
@@ -256,7 +257,7 @@
     </label>
     <ul id="addResults" class="results"></ul>
     <div class="grid2">
-      <label class="col">銘柄コード／ティッカー<input id="addCode" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="7203 / AAPL"></label>
+      <label class="col"><span class="lbl-nw">コード／ティッカー</span><input id="addCode" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="7203 / AAPL"></label>
       <label class="col">市場<input id="addMarketLabel" readonly tabindex="-1" placeholder="自動判定"></label>
     </div>
     <label class="col">表示名<input id="addName" autocomplete="off" placeholder="トヨタ自動車"></label>
@@ -305,10 +306,10 @@
   </label>
   <div class="vm-favs" id="tkPats"></div>
   <div class="tk-opts">
-    <label class="row">前日比の色
+    <label class="row"><span class="nw">前日比の色</span>
       <select id="tkTone"><option value="white">白（標準）</option><option value="main">騰落カラーと同じ</option><option value="sky">上昇=水色・下落=オレンジ</option><option value="gold">上昇=黄・下落=紫</option><option value="emerald">上昇=エメラルド・下落=ローズ</option><option value="navy">上昇=赤・下落=ネイビーブルー</option></select>
     </label>
-    <label class="row">切り替え間隔
+    <label class="row"><span class="nw">切り替え間隔</span>
       <span class="tk-sec"><input type="number" id="tkSecIn" min="1" max="300" step="1" inputmode="numeric" aria-label="切り替え間隔（秒）" hidden><select id="tkSec"><option value="1">1秒</option><option value="2">2秒</option><option value="3">3秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option><option value="custom">カスタム（1〜300秒）</option></select></span>
     </label>
     <label class="row">メイン画面の切り替えと同時に切り替える<span class="switch"><input type="checkbox" id="tkSync"><i></i></span></label>
