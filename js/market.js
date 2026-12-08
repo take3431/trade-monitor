@@ -3,8 +3,7 @@ const H = 3600e3;
 const MIN = 60e3;
 
 // 休場日は js/holidays.js（tools/gen-holidays.py で生成、2050年まで）
-import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE, CALENDAR_LAST_YEAR } from './holidays.js?v=20261208105537';
-export { CALENDAR_LAST_YEAR };
+import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261208111103';
 
 // 前場 9:00-11:30 / 後場 12:30-15:30（分単位）
 const AM = [540, 690];
@@ -29,15 +28,9 @@ export function dayKey(t) {
   return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 }
 
-/* 休場日で判定するか（設定画面の「休場日カレンダー」）。OFF にすると土日だけを休みとみなす
-   （祝日に取引する・計算の予定日がずれた などのときに使う） */
-const useHol = { jp: true, us: true };
-export function setHolidayJudge({ jp = true, us = true } = {}) { useHol.jp = !!jp; useHol.us = !!us; }
-
 export function isTradingDay(y, m, d) {
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   if (dow === 0 || dow === 6) return false;
-  if (!useHol.jp) return true;
   if ((m === 1 && d <= 3) || (m === 12 && d === 31)) return false;
   return !HOLIDAYS.has(`${y}-${pad(m)}-${pad(d)}`);
 }
@@ -291,8 +284,8 @@ function et(t) {
   return { dow, key, min: (Number(o.hour) % 24) * 60 + Number(o.minute) };
 }
 // 米国の取引日か（土日・休場日を除く）と、その日の引けの時刻（分）
-const usTradingDay = (p) => p.dow !== 0 && p.dow !== 6 && !(useHol.us && US_HOLIDAYS.has(p.key));
-const usEarly = (p) => useHol.us && US_EARLY_CLOSE.has(p.key);
+const usTradingDay = (p) => p.dow !== 0 && p.dow !== 6 && !US_HOLIDAYS.has(p.key);
+const usEarly = (p) => US_EARLY_CLOSE.has(p.key);
 const usCloseMin = (p) => (usEarly(p) ? 780 : 960); // 短縮取引日は 13:00
 function usPhase(now) {
   const p = et(now);

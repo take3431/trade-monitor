@@ -1,10 +1,10 @@
-import * as M from './market.js?v=20261208105537';
-import * as D from './data.js?v=20261208105537';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208105537';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208105537';
-import { Rotator } from './ticker.js?v=20261208105537';
-import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences } from './speech.js?v=20261208105537';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208105537';
+import * as M from './market.js?v=20261208111103';
+import * as D from './data.js?v=20261208111103';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261208111103';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261208111103';
+import { Rotator } from './ticker.js?v=20261208111103';
+import { speechSupported, speak, isSpeaking, stopSpeech, primeSpeech, closeSentences } from './speech.js?v=20261208111103';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261208111103';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -25,6 +25,8 @@ const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて�
 const TK_SECS = [1, 2, 3, 5, 10, 15, 20, 25, 30]; // 切り替え間隔の選択肢（秒）。ほかの秒数（1〜300秒）はカスタムで入力
 const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上部（上のバー）／下部（チャートの下）／非表示
 const TK_ALIGNS = ['left', 'center', 'right']; // 下部に表示するときの位置：左端／真ん中／右端
+// 騰落カラー（メイン画面の上昇・下落の色）：日本式・米国式と、ティッカーと同じ4種類
+const COLOR_MODES = ['jp', 'us', 'sky', 'gold', 'emerald', 'navy'];
 const TK_TONES = ['white', 'main', 'sky', 'gold', 'emerald', 'navy']; // 配色（前日比の色）：白（標準）／騰落カラーと同じ／オリジナル4種。色は CSS の --tone-*
 
 const DEFAULTS = {
@@ -41,10 +43,8 @@ const DEFAULTS = {
   closeJP: true, closeUS: true, closeSec: 5,
   // 市場終了時の読み上げ：全体・前場終了・後場終了・日経平均・TOPIX
   voiceOn: true, voiceAM: true, voicePM: true, voiceN225: true, voiceTopix: true,
-  // 休場日で取引日を判定するか（日本・米国）
-  holJP: true, holUS: true,
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
-  tk: { pos: 'top', align: 'left', toneAll: false, pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
+  tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
 };
 const VOICE_KEYS = ['voiceOn', 'voiceAM', 'voicePM', 'voiceN225', 'voiceTopix'];
 const VOICE_CHK = { voiceOn: 'chkVoiceOn', voiceAM: 'chkVoiceAM', voicePM: 'chkVoicePM', voiceN225: 'chkVoiceN225', voiceTopix: 'chkVoiceTopix' };
@@ -90,7 +90,7 @@ function cleanSettings(raw) {
   const ind = raw.ind && typeof raw.ind === 'object' ? raw.ind : {};
   s.ind = { ma: ind.ma !== undefined ? !!ind.ma : DEFAULTS.ind.ma, bb: !!ind.bb, vol: ind.vol !== undefined ? !!ind.vol : DEFAULTS.ind.vol };
   s.theme = raw.theme === 'light' ? 'light' : 'dark';
-  s.colorMode = raw.colorMode === 'us' ? 'us' : 'jp';
+  s.colorMode = COLOR_MODES.includes(raw.colorMode) ? raw.colorMode : 'jp';
   s.font = ['s', 'm', 'l'].includes(raw.font) ? raw.font : 'm';
   s.wakeLock = raw.wakeLock !== undefined ? !!raw.wakeLock : DEFAULTS.wakeLock;
   s.alertPopup = raw.alertPopup !== undefined ? !!raw.alertPopup : DEFAULTS.alertPopup;
@@ -103,8 +103,6 @@ function cleanSettings(raw) {
   s.closeUS = raw.closeUS !== undefined ? !!raw.closeUS : DEFAULTS.closeUS;
   s.closeSec = int(raw.closeSec, 3, 30, DEFAULTS.closeSec);
   for (const k of VOICE_KEYS) s[k] = raw[k] !== undefined ? !!raw[k] : DEFAULTS[k];
-  s.holJP = raw.holJP !== undefined ? !!raw.holJP : DEFAULTS.holJP;
-  s.holUS = raw.holUS !== undefined ? !!raw.holUS : DEFAULTS.holUS;
   // 銘柄表示設定（全銘柄・ランダム・日本株・米国株・指数・お気に入り1〜12）とお気に入りの中身
   s.viewMode = /^(all|random|jp|us|idx|fav[1-9])$/.test(raw.viewMode || '') ? raw.viewMode : 'all';
   s.favs = Array.from({ length: 9 }, (_, i) => (Array.isArray(raw.favs?.[i]) ? raw.favs[i].filter((c) => typeof c === 'string').slice(0, 999) : []));
@@ -115,7 +113,6 @@ function cleanSettings(raw) {
       pos: TK_POS.includes(t?.pos) ? t.pos : t?.on === false ? 'off' : 'top', // 以前の ON/OFF の設定も引き継ぐ
       align: TK_ALIGNS.includes(t?.align) ? t.align : 'left',
       tone: TK_TONES.includes(t?.tone) ? t.tone : 'white',
-      toneAll: t?.toneAll === true, // 配色を株価・チャート・一覧（メイン画面）にも使う
       pats: Array.isArray(t?.pats) ? [0, 1, 2].map((i) => codes(t.pats[i])) : [TK_DEFAULT.slice(), [], []], // 表示パターンが無い・壊れているときは初期のまま
       pat: [1, 2, 3].includes(t?.pat) ? t.pat : 1,
       sec: Number.isInteger(t?.sec) && t.sec >= 1 && t.sec <= 300 ? t.sec : 5,
@@ -168,7 +165,6 @@ function cleanList(raw) {
 
 /* ---------------- 状態 ---------------- */
 const settings = cleanSettings(load(KEY.settings, {}));
-M.setHolidayJudge({ jp: settings.holJP, us: settings.holUS }); // 休場日の判定は、最初の取得より前に決めておく
 let list = cleanList(load(KEY.list, null)) || DEFAULT_LIST;
 const okCode = (c) => JP_RE.test(c) || US_RE.test(c) || isIndex(c);
 const tkPattern = (n = settings.tk.pat) => settings.tk.pats[n - 1] || [];
@@ -218,8 +214,6 @@ function applyLook() {
   r.dataset.font = settings.font;
   r.dataset.color = settings.colorMode;
   r.dataset.tone = settings.tk.tone;
-  r.toggleAttribute('data-tone-all', settings.tk.toneAll);
-  M.setHolidayJudge({ jp: settings.holJP, us: settings.holUS });
   document.querySelector('meta[name=theme-color]').content = settings.theme === 'dark' ? '#0d1117' : '#f4f6f9';
   $('demoBadge').hidden = !DEMO;
 }
@@ -1199,13 +1193,10 @@ function fillSettings() {
   $('selCloseSec').value = [3, 5, 10, 15, 30].includes(s.closeSec) ? String(s.closeSec) : '5';
   for (const k of VOICE_KEYS) $(VOICE_CHK[k]).checked = s[k];
   voiceDisable();
-  $('chkHolJP').checked = s.holJP;
-  $('chkHolUS').checked = s.holUS;
-  renderHolidays();
   $('chkDark').checked = s.theme === 'dark';
   $('chkDark').onchange = () => { document.documentElement.dataset.theme = $('chkDark').checked ? 'dark' : 'light'; };
-  seg('segColor', s.colorMode, (v) => { $('segColor').dataset.v = v; document.documentElement.dataset.color = v; });
-  $('segColor').dataset.v = s.colorMode;
+  $('selColor').value = s.colorMode;
+  $('selColor').onchange = () => { document.documentElement.dataset.color = $('selColor').value; }; // その場で色を確かめられるように
   seg('segFont', s.font, (v) => { $('segFont').dataset.v = v; document.documentElement.dataset.font = v; });
   $('segFont').dataset.v = s.font;
 }
@@ -1233,10 +1224,8 @@ function formValues() {
   s.closeUS = $('chkCloseUS').checked;
   s.closeSec = Number($('selCloseSec').value) || 5;
   for (const k of VOICE_KEYS) s[k] = $(VOICE_CHK[k]).checked;
-  s.holJP = $('chkHolJP').checked;
-  s.holUS = $('chkHolUS').checked;
   s.theme = $('chkDark').checked ? 'dark' : 'light';
-  s.colorMode = $('segColor').dataset.v; s.font = $('segFont').dataset.v;
+  s.colorMode = COLOR_MODES.includes($('selColor').value) ? $('selColor').value : 'jp'; s.font = $('segFont').dataset.v;
   return s;
 }
 function readSettings() { Object.assign(settings, formValues()); }
@@ -1449,63 +1438,24 @@ document.querySelectorAll('.chime-test').forEach((b) => b.addEventListener('clic
 }));
 $('chkVoiceOn').addEventListener('change', voiceDisable);
 
-/* 休場日カレンダー（設定画面）：選んだ市場・年の休場日を名前つきで一覧にする。
-   名前の表（js/holiday-names.js）は、設定画面で初めて表示するときにだけ読み込む */
-let holNames = null;
-const WD = ['日', '月', '火', '水', '木', '金', '土'];
-async function renderHolidays() {
-  const ys = $('selHolYear');
-  if (!ys.options.length) {
-    const y0 = M.jst().y;
-    const last = M.CALENDAR_LAST_YEAR;
-    ys.innerHTML = Array.from({ length: Math.max(1, last - y0 + 2) }, (_, i) => y0 - 1 + i).filter((y) => y >= 2025 && y <= last)
-      .map((y) => `<option value="${y}">${y}年</option>`).join('');
-    ys.value = String(Math.min(y0, last));
-  }
-  if (!holNames) {
-    try { holNames = await import('./holiday-names.js?v=20261208105537'); } catch { $('holList').innerHTML = '<li>休場日の表を読み込めませんでした</li>'; return; }
-  }
-  const mkt = $('selHolMkt').value;
-  const y = Number(ys.value);
-  const today = M.dayKey(Date.now());
-  const rows = [];
-  const add = (mmdd, name, cls = '') => rows.push({ key: `${y}-${mmdd.slice(0, 2)}-${mmdd.slice(2)}`, name, cls });
-  const items = (str) => (str ? str.split(',').map((x) => [x.slice(0, 4), x.slice(4)]) : []);
-  if (mkt === 'jp') {
-    for (const [md, nm] of items(holNames.JP_NAMES[y])) add(md, nm);
-    // 年末年始の休場（土日を除く）
-    for (const md of ['0101', '0102', '0103', '1231']) {
-      const dow = new Date(Date.UTC(y, Number(md.slice(0, 2)) - 1, Number(md.slice(2)))).getUTCDay();
-      if (dow !== 0 && dow !== 6 && !rows.some((r) => r.key.endsWith(`${md.slice(0, 2)}-${md.slice(2)}`))) add(md, md === '1231' ? '年末の休場' : '年始の休場');
-    }
-  } else {
-    const [hol, early] = (holNames.US_NAMES[y] || '|').split('|');
-    for (const [md, nm] of items(hol)) add(md, nm);
-    for (const md of early ? early.split(',') : []) add(md, '短縮取引（13:00 終了）', 'early');
-  }
-  rows.sort((a, b) => (a.key < b.key ? -1 : 1));
-  $('holList').innerHTML = rows.map((r) => {
-    const [yy, mm, dd] = r.key.split('-').map(Number);
-    const wd = WD[new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay()];
-    return `<li class="${r.cls}${r.key < today ? ' past' : ''}"><span class="d">${mm}/${dd}（${wd}）</span><span class="n">${r.name}</span></li>`;
-  }).join('') || '<li>休場日はありません</li>';
-}
-$('selHolMkt').addEventListener('change', renderHolidays);
-$('selHolYear').addEventListener('change', renderHolidays);
-// 試聴：今の時間帯（昼休みなら前場、それ以外は大引け）の文で、保存済みの値を読む（まだ一度も取っていないときだけ取得する）
+// 試聴：今の日経平均・TOPIX(ETF) を取得して（30秒以内に取ったものはそのまま使う）、今の値を読む
+let voiceTesting = false;
 $('btnVoiceTest').addEventListener('click', async () => {
   primeSpeech();
   if (isSpeaking()) { stopSpeech(); return; }
-  const p = M.jst();
-  const which = p.min >= 690 && p.min < 750 ? 'am' : 'pm';
+  if (voiceTesting) return;
+  voiceTesting = true;
   const want = [$('chkVoiceN225').checked && '^N225', $('chkVoiceTopix').checked && '1306'].filter(Boolean);
   const q = {};
-  for (const c of want) {
-    q[c] = quotes[c]?.price != null ? quotes[c] : await D.peekQuote(c);
-    if (!q[c]) { try { await D.loadSet(c, ['1d'], { prio: D.PRIO.show }); } catch { /* 無ければ読まない */ } q[c] = await D.peekQuote(c); } // まだ一度も取っていない銘柄だけ取得
-  }
-  const ok = await announce(which, q['^N225'] || null, q['1306'] || null);
-  if (ok === null && want.length) toast('読み上げる値がまだありません（日経平均・TOPIX(ETF) のデータを一度取得してください）');
+  try {
+    if (want.length) toast('今の値を取得しています…');
+    for (const c of want) {
+      try { await D.loadSet(c, ['1d'], { prio: D.PRIO.show, maxAgeMs: 30e3 }); } catch { /* 取れなければ保存済みの値 */ }
+      q[c] = await D.peekQuote(c);
+    }
+  } finally { voiceTesting = false; }
+  const ok = await announce('now', q['^N225'] || null, q['1306'] || null);
+  if (ok === null && want.length) toast('今の値を取得できませんでした。通信の状態を確認してください');
   else if (!want.length) toast('読み上げる対象（日経平均・TOPIX）を選んでください');
 });
 $('selAlertSec').addEventListener('change', (e) => { settings.alertSec = Number(e.target.value) || DEFAULTS.alertSec; save(KEY.settings, settings); });
@@ -1860,7 +1810,6 @@ function renderViewDialog() {
   }).join(''));
   setIf($('tkPlace'), 'value', tkPlace());
   setIf($('tkTone'), 'value', settings.tk.tone);
-  setIf($('tkToneAll'), 'checked', settings.tk.toneAll);
   const preset = TK_SECS.includes(settings.tk.sec) && !tkCustom;
   setIf($('tkSec'), 'value', preset ? String(settings.tk.sec) : 'custom');
   setIf($('tkSec'), 'disabled', settings.tk.sync);
@@ -1889,16 +1838,12 @@ $('tkPlace').addEventListener('change', () => {
   if (pos === 'bottom' && TK_ALIGNS.includes(align)) settings.tk.align = align;
   saveTicker();
 });
-// 配色を変えたら、その場で色を反映する（メイン画面にも使うときは、ローソク足の色も変わるのでチャートを作り直す）
+// ティッカーの前日比の色を変えたら、その場で反映する
 function applyTone() {
-  const chartBefore = themeColors();
   applyLook();
-  const c = themeColors();
-  if (c.up !== chartBefore.up || c.down !== chartBefore.down) { rebuildCharts(); stages.forEach((s) => { s.code = null; }); } // 戻ったときに描き直す
   saveTicker();
 }
 $('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; applyTone(); });
-$('tkToneAll').addEventListener('change', () => { settings.tk.toneAll = $('tkToneAll').checked; applyTone(); });
 let tkCustom = false; // 「カスタム」を選んで入力中（選択肢と同じ秒数でも入力欄を出したままにする）
 $('tkSec').addEventListener('change', () => {
   const v = $('tkSec').value;

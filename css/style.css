@@ -6,7 +6,7 @@
   --chart-bg: #151b23; --chart-text: #aab4c0; --chart-grid: #222b36;
   --ma1: #ef5350; --ma2: #4f7cff; --ma3: #f0a020; --bb: #b08cff;
   --red: #ef4d4d; --green: #2fbf71;
-  --base-up: var(--red); --base-down: var(--green); /* 騰落カラー（設定の「上昇=赤／上昇=緑」） */
+  --base-up: var(--red); --base-down: var(--green); /* 騰落カラー（設定画面で選ぶ。下の data-color） */
   --radius: 10px;
   --top-h: 3.4rem;
   color-scheme: dark;
@@ -19,25 +19,32 @@
   --red: #d92d2d; --green: #12985a;
   color-scheme: light;
 }
+/* ===== 騰落カラー（設定画面）：メイン画面の株価・前日比・ローソク足・チャート一覧などの色。6種類。CSS 変数で一元管理する =====
+   --base-up / --base-down：文字の色 ／ --base-cup / --base-cdown：塗りの色（ローソク足・ストップ高安の印・枠など） */
+:root { --base-cup: var(--base-up); --base-cdown: var(--base-down); }
 :root[data-color="us"] { --base-up: var(--green); --base-down: var(--red); }
-
-/* ===== 配色（前日比の色）：6種類。CSS 変数で一元管理する =====
-   --tone-up / --tone-down：文字の色（前日比など）
-   --tone-cup / --tone-cdown：塗りの色（ローソク足・ストップ高安の印・枠など。「白」のときも上昇と下落を見分けられるよう騰落カラーを使う）
-   ティッカーはいつもこの配色。「メイン画面にも使う」を ON にすると（data-tone-all）、株価・チャート・一覧も同じ配色にする */
-:root { --tone-up: var(--text); --tone-down: var(--text); --tone-cup: var(--base-up); --tone-cdown: var(--base-down); }
-:root[data-tone="main"] { --tone-up: var(--base-up); --tone-down: var(--base-down); }
-:root[data-tone="sky"] { --tone-up: #4cc9f0; --tone-down: #ff9f43; --tone-cup: #4cc9f0; --tone-cdown: #ff9f43; }
-:root[data-tone="gold"] { --tone-up: #f5c542; --tone-down: #b892ff; --tone-cup: #f5c542; --tone-cdown: #b892ff; }
-:root[data-tone="emerald"] { --tone-up: #34d399; --tone-down: #fb7185; --tone-cup: #10b981; --tone-cdown: #f43f5e; }
-:root[data-tone="navy"] { --tone-up: #ff6b6b; --tone-down: #6ea8ff; --tone-cup: #ef4d4d; --tone-cdown: #3b6fd8; }
-:root[data-theme="light"][data-tone="sky"] { --tone-up: #0284c7; --tone-down: #d9480f; --tone-cup: #0284c7; --tone-cdown: #d9480f; }
-:root[data-theme="light"][data-tone="gold"] { --tone-up: #a16207; --tone-down: #7c3aed; --tone-cup: #ca8a04; --tone-cdown: #7c3aed; }
-:root[data-theme="light"][data-tone="emerald"] { --tone-up: #047857; --tone-down: #be123c; --tone-cup: #059669; --tone-cdown: #e11d48; }
-:root[data-theme="light"][data-tone="navy"] { --tone-up: #d92d2d; --tone-down: #1e3a8a; --tone-cup: #d92d2d; --tone-cdown: #1e40af; }
+:root[data-color="sky"] { --base-up: #4cc9f0; --base-down: #ff9f43; }
+:root[data-color="gold"] { --base-up: #f5c542; --base-down: #b892ff; }
+:root[data-color="emerald"] { --base-up: #34d399; --base-down: #fb7185; --base-cup: #10b981; --base-cdown: #f43f5e; }
+:root[data-color="navy"] { --base-up: #ff6b6b; --base-down: #6ea8ff; --base-cup: #ef4d4d; --base-cdown: #3b6fd8; }
+:root[data-theme="light"][data-color="sky"] { --base-up: #0284c7; --base-down: #d9480f; }
+:root[data-theme="light"][data-color="gold"] { --base-up: #a16207; --base-down: #7c3aed; --base-cup: #ca8a04; }
+:root[data-theme="light"][data-color="emerald"] { --base-up: #047857; --base-down: #be123c; --base-cup: #059669; --base-cdown: #e11d48; }
+:root[data-theme="light"][data-color="navy"] { --base-up: #d92d2d; --base-down: #1e3a8a; --base-cup: #d92d2d; --base-cdown: #1e40af; }
 /* 実際に使う色：--up / --down（文字）、--cup / --cdown（塗り） */
-:root { --up: var(--base-up); --down: var(--base-down); --cup: var(--base-up); --cdown: var(--base-down); }
-:root[data-tone-all] { --up: var(--tone-up); --down: var(--tone-down); --cup: var(--tone-cup); --cdown: var(--tone-cdown); }
+:root { --up: var(--base-up); --down: var(--base-down); --cup: var(--base-cup); --cdown: var(--base-cdown); }
+
+/* ===== ティッカーの前日比の色：白（標準）・騰落カラーと同じ・4種類 ===== */
+:root { --tone-up: var(--text); --tone-down: var(--text); }
+:root[data-tone="main"] { --tone-up: var(--base-up); --tone-down: var(--base-down); }
+:root[data-tone="sky"] { --tone-up: #4cc9f0; --tone-down: #ff9f43; }
+:root[data-tone="gold"] { --tone-up: #f5c542; --tone-down: #b892ff; }
+:root[data-tone="emerald"] { --tone-up: #34d399; --tone-down: #fb7185; }
+:root[data-tone="navy"] { --tone-up: #ff6b6b; --tone-down: #6ea8ff; }
+:root[data-theme="light"][data-tone="sky"] { --tone-up: #0284c7; --tone-down: #d9480f; }
+:root[data-theme="light"][data-tone="gold"] { --tone-up: #a16207; --tone-down: #7c3aed; }
+:root[data-theme="light"][data-tone="emerald"] { --tone-up: #047857; --tone-down: #be123c; }
+:root[data-theme="light"][data-tone="navy"] { --tone-up: #d92d2d; --tone-down: #1e3a8a; }
 :root[data-font="s"] { font-size: 14px; }
 :root[data-font="m"] { font-size: 16px; }
 :root[data-font="l"] { font-size: 18px; }
@@ -210,13 +217,6 @@ table.list tr.dragging { background: color-mix(in srgb, var(--accent) 18%, var(-
 .col { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; margin: .45rem 0; }
 .row input[type=number] { width: 5.5rem; }
 .row.off { opacity: .45; }
-.hol-pick { justify-content: flex-start; }
-.hol-list { list-style: none; margin: .3rem 0; padding: 0; max-height: 15rem; overflow-y: auto; font-size: .8rem; border: 1px solid var(--border); border-radius: 8px; }
-.hol-list li { display: flex; gap: .8rem; padding: .3rem .6rem; border-bottom: 1px solid var(--border); }
-.hol-list li:last-child { border-bottom: 0; }
-.hol-list .d { min-width: 6.5rem; font-variant-numeric: tabular-nums; }
-.hol-list li.past { opacity: .5; }
-.hol-list li.early .n { color: var(--muted); }
 input[type=number], input[type=url], input:not([type]), select {
   height: 2.2rem; padding: 0 .6rem; border-radius: 7px; border: 1px solid var(--border2); background: var(--bg);
   -webkit-user-select: text; user-select: text; min-width: 0;

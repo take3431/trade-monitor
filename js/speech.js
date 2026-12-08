@@ -78,20 +78,23 @@ const yen = (v) => `${Math.round(Math.abs(v)).toLocaleString('ja-JP')}円`;
 const pctText = (v) => `${Number(Math.abs(v).toFixed(2))}パーセント`;
 const moved = (v) => (v > 0 ? '上がりました' : '下がりました');
 
-/* which：'am'（前場の終了）／'pm'（大引け）
+/* which：'am'（前場の終了）／'pm'（大引け）／'now'（試聴：今の値）
    n225：日経平均の { price, chg, pct } ／ topix：TOPIX（連動ETF）の { pct }（どちらも null なら読まない） */
 export function closeSentences(which, { n225 = null, topix = null } = {}) {
-  const out = [which === 'am' ? '前場の取引が終わりました。' : '本日の取引が終わりました。'];
+  const now = which === 'now';
+  const out = [now ? '' : which === 'am' ? '前場の取引が終わりました。' : '本日の取引が終わりました。'];
+  const verb = (v) => (now ? (v > 0 ? '上がっています' : '下がっています') : moved(v));
+  const same = now ? '前日と変わらずです。' : '前日と変わりませんでした。';
   if (n225 && n225.price != null) {
-    out.push(`${which === 'am' ? '日経平均の前場終値は' : '本日の日経平均終値は'}、${yen(n225.price)}。`);
+    out.push(`${now ? 'ただいまの日経平均は' : which === 'am' ? '日経平均の前場終値は' : '本日の日経平均終値は'}、${yen(n225.price)}。`);
     const chg = n225.chg == null ? null : Math.sign(n225.chg) * Math.round(Math.abs(n225.chg)); // 0.5 はどちらの向きも切り上げ
     if (chg == null || n225.pct == null) { /* 前日比が分からないときは値だけ */ }
-    else if (chg === 0 && Math.abs(n225.pct) < 0.005) out.push('前日と変わりませんでした。');
-    else out.push(`前日比${chg >= 0 ? 'プラス' : 'マイナス'}${yen(chg)}、${pctText(n225.pct)}${moved(n225.pct || chg)}。`);
+    else if (chg === 0 && Math.abs(n225.pct) < 0.005) out.push(same);
+    else out.push(`前日比${chg >= 0 ? 'プラス' : 'マイナス'}${yen(chg)}、${pctText(n225.pct)}${verb(n225.pct || chg)}。`);
   }
   if (topix && topix.pct != null) {
-    if (Math.abs(topix.pct) < 0.005) out.push('TOPIXは、前日と変わりませんでした。');
-    else out.push(`TOPIXは、前日比${topix.pct > 0 ? 'プラス' : 'マイナス'}${pctText(topix.pct)}で、${moved(topix.pct)}。`);
+    if (Math.abs(topix.pct) < 0.005) out.push(`TOPIXは、${same}`);
+    else out.push(`TOPIXは、前日比${topix.pct > 0 ? 'プラス' : 'マイナス'}${pctText(topix.pct)}で、${verb(topix.pct)}。`);
   }
-  return out.length > 1 ? out : [];
+  return out.length > 1 ? out.filter(Boolean) : [];
 }

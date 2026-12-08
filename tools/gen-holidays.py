@@ -3,8 +3,6 @@
 
     python3 tools/gen-holidays.py [最終年]   # 既定 2050
 
-あわせて js/holiday-names.js（設定画面の「休場日カレンダー」で使う祝日の名前）も作る。
-
 東証：祝日法（固定日・ハッピーマンデー・振替休日・国民の休日）と春分/秋分の天文計算式から算出。
       年末年始（12/31〜1/3）はアプリ側で判定する。
 米国（NYSE/NASDAQ）：取引所の休場規則から算出。
@@ -146,27 +144,6 @@ export const CALENDAR_LAST_YEAR = {LAST};
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 (ROOT / 'js' / 'holidays.js').write_text(out, encoding='utf-8')
 
-# 祝日の名前（設定画面のカレンダー用。開いたときだけ読み込む）：'MM-DD名前' を年ごとに並べる
-def names_js():
-    jp_rows, us_rows = [], []
-    for y in range(FIRST, LAST + 1):
-        jn = jp_named(y)
-        jp_rows.append(f"  {y}: '" + ','.join(f"{d.strftime('%m%d')}{jn[d]}" for d in jp_holidays(y)) + "',")
-        un = us_named(y)
-        ue = us_early(y, set(un))
-        us_rows.append(f"  {y}: '" + ','.join(f"{d.strftime('%m%d')}{un[d]}" for d in sorted(un)) + "|" + ','.join(d.strftime('%m%d') for d in ue) + "',")
-    return f"""// 自動生成ファイル（tools/gen-holidays.py）。直接編集しないでください。
-// 休場日の名前（設定画面の「休場日カレンダー」用）。'MMDD名前' をカンマ区切り。米国は '|' の後ろが短縮取引日（13:00終了）
-export const JP_NAMES = {{
-{chr(10).join(jp_rows)}
-}};
-export const US_NAMES = {{
-{chr(10).join(us_rows)}
-}};
-"""
-
-
-(ROOT / 'js' / 'holiday-names.js').write_text(names_js(), encoding='utf-8')
 print(f'JP {len(jp)}日, US {len(us)}日, 短縮 {len(early)}日 ({FIRST}-{LAST})')
 for y in (2025, 2026):
     print(y, 'US', [d.strftime('%m/%d') for d in us_holidays(y)])
