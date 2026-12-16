@@ -53,8 +53,15 @@ export function crossed(prev, now, target) {
 
 /* ---------------- 通知音 ---------------- */
 let actx = null;
+/* iPhone・iPad（Safari 16.4 以降）：アプリ内で作る音（Web Audio）は、ふつうは消音スイッチ（マナーモード）で消える。
+   音の種類を「再生（playback）」にすると、動画や音楽と同じ扱いになり、マナーモードでも鳴る。対応していない端末では何もしない */
+function playbackSession() {
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* 対応していない */ }
+}
+playbackSession();
 // 画面に触れたときに呼ぶ（ブラウザは、利用者の操作の後でないと音を鳴らせない）
 export function unlockAudio() {
+  playbackSession();
   try {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     if (actx.state === 'suspended') actx.resume().catch(() => {});

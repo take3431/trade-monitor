@@ -266,6 +266,7 @@ dialog h3 { margin: 0 0 .6rem; }
   background: var(--surface2); border: 1px solid var(--border2); padding: .6rem 1rem; border-radius: 10px; font-size: .9rem;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
 }
+.sound-hint { bottom: calc(.5rem + env(safe-area-inset-bottom)); z-index: 45; width: max-content; max-width: calc(100vw - 2rem); padding: .35rem .8rem; font-size: .8rem; text-align: center; pointer-events: none; opacity: .94; }
 
 /* ================= 画面幅の調整 ================= */
 @media (max-width: 1100px) {
@@ -800,3 +801,27 @@ body:not(.in-settings) .topbar .brand { display: none; }
   .settings.alert-mode .c-name { max-width: 10rem; }
   .settings.alert-mode .c-price { width: 5.5rem; }
 }
+
+/* ================= 指数ボード（N 枚ごとに主要指数を大きく表示） =================
+   文字の大きさ（.board の font-size）は app.js が画面に収まるいちばん大きな大きさにする。中身の大きさはすべて em で決める */
+.board {
+  position: absolute; inset: 0; z-index: 5; background: var(--bg);
+  display: flex; align-items: stretch; justify-content: center; column-gap: .25em;
+  padding: .6rem; overflow: hidden;
+}
+.board[hidden] { display: none; }
+.bd-table { flex: 1 1 0; border-collapse: separate; border-spacing: 0 .1em; margin: -.1em 0; height: calc(100% + .2em); line-height: 1.12; }
+.board.measure { align-items: flex-start; justify-content: flex-start; }
+.board.measure .bd-table { flex: none; height: auto; }
+.bd-table th, .bd-table td { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: middle; }
+.bd-name { text-align: left; font-size: .5em; font-weight: 700; padding: 0 .5em 0 .7em; border-left: 1px solid var(--border); border-radius: .3em 0 0 .3em; }
+.bd-price { text-align: right; font-weight: 700; padding: .04em .18em .04em .25em; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.bd-chg { text-align: right; font-size: .4em; font-weight: 700; padding: 0 .8em 0 .5em; border-right: 1px solid var(--border); border-radius: 0 .5em .5em 0; font-variant-numeric: tabular-nums; }
+.bd-chg span { display: block; }
+.bd-chg.up { color: var(--up); }
+.bd-chg.down { color: var(--down); }
+.bd-every { display: inline-flex; align-items: center; gap: .35rem; }
+.bd-every .icon-btn { width: 2.1rem; height: 2.1rem; border-color: var(--border2); background: var(--surface2); font-size: 1.05rem; font-weight: 700; }
+.row .bd-every input[type=number] { width: 3.6rem; text-align: center; }
+.bd-opts .vm-favs { margin: .3rem 0; }
+.bd-opts .off { opacity: .45; }

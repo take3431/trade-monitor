@@ -9,17 +9,17 @@
 <meta name="apple-mobile-web-app-title" content="TRADE MONITOR">
 <!-- 安全対策：読み込めるのはこのサイトのファイルだけ、通信できるのは株価の中継先と自サイトだけ。
      外部への通信に、このページの URL（参照元）を付けない。 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261208113026">
+<meta name="app-version" content="20261216175224">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261208113026">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261208113026"></script>
-<script type="module" src="js/gate.js?v=20261208113026"></script>
+<link rel="stylesheet" href="css/style.css?v=20261216175224">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261216175224"></script>
+<script type="module" src="js/gate.js?v=20261216175224"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -79,6 +79,8 @@
 <main id="monitor">
   <div id="stageA"></div>
   <div id="stageB"></div>
+  <!-- 指数ボード（N 枚ごとに、主要指数の現在値・前日比を大きく表示する） -->
+  <section id="board" class="board" aria-label="指数ボード" hidden></section>
   <div id="emptyMsg" class="empty" hidden>
     <p id="emptyMain">表示対象の銘柄がありません。</p>
     <p class="muted" id="emptySub">右上のメニュー（≡）から銘柄を登録し、「表示対象」をONにしてください。</p>
@@ -222,7 +224,7 @@
         <div class="row">保存データをすべて消去<button type="button" class="btn sm danger" id="btnReset">リセット</button></div>
         <p class="muted small">登録銘柄・設定・株価データを消し、パスワードの入力画面に戻ります</p>
       </section>
-      <p class="muted small attribution">Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a></p>
+      <p class="muted small attribution">Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a>　読み上げの声: Open JTalk（HTS voice「Mei」名古屋工業大学, CC BY 3.0）</p>
     </div>
     <button class="btn primary block" id="btnSave" hidden>設定を保存して戻る</button>
   </aside>
@@ -315,6 +317,15 @@
     <label class="row">メイン画面の切り替えと同時に切り替える<span class="switch"><input type="checkbox" id="tkSync"><i></i></span></label>
     <p class="muted small" id="tkSyncNote"></p>
   </div>
+  <h4>指数ボード</h4>
+  <div class="tk-opts bd-opts">
+    <label class="row">指数ボードを表示する<span class="switch"><input type="checkbox" id="bdOn"><i></i></span></label>
+    <div class="row" id="bdEveryRow"><span class="nw">表示する間隔</span>
+      <span class="bd-every"><button type="button" class="icon-btn" id="bdMinus" aria-label="1枚減らす">−</button><input type="number" id="bdEvery" min="2" max="99" step="1" inputmode="numeric" aria-label="何枚ごとに表示するか"><span class="nw">枚ごと</span><button type="button" class="icon-btn" id="bdPlus" aria-label="1枚増やす">＋</button></span>
+    </div>
+    <div class="vm-favs"><button type="button" class="vm-fav" id="bdItems">表示する銘柄<small id="bdItemsCnt"></small></button></div>
+    <p class="muted small" id="bdNote"></p>
+  </div>
 </dialog>
 
 <dialog id="orderDialog" class="view-dialog">
@@ -364,6 +375,8 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
+<!-- 自動で読み込み直した後など、まだ画面に触れていないとき：ブラウザの決まりで音を鳴らせないので知らせる -->
+<div id="soundHint" class="toast sound-hint" hidden>画面に一度触れると、音と読み上げが鳴ります</div>
 <div id="alertStack" class="alert-stack" aria-live="assertive"></div>
 </body>
 </html>
