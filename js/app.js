@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261217110124';
-import * as D from './data.js?v=20261217110124';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217110124';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217110124';
-import { Rotator } from './ticker.js?v=20261217110124';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217110124';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217110124';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217110124';
+import * as M from './market.js?v=20261217110650';
+import * as D from './data.js?v=20261217110650';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217110650';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217110650';
+import { Rotator } from './ticker.js?v=20261217110650';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217110650';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217110650';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217110650';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -737,10 +737,11 @@ async function prefetch(code) {
   }
 }
 
-const CD_TEXTS = ['設定中', '一時停止中', '操作中', '待機中']; // 「残り〇秒」の場所に出る文字（幅をそろえるのに使う）
+const CD_TEXTS = ['設定中', '一時停止中', '操作中', '待機中', '読み上げ中']; // 「残り〇秒」の場所に出る文字（幅をそろえるのに使う）
 const CD_OFFHOURS = '時間外停止';
 function pauseReason(now) {
   if (st.settingsOpen) return '設定中';
+  if (st.reading) return '読み上げ中'; // 読み上げの間は指数ボードを出したまま（boardForVoice）
   if (st.paused) return '一時停止中';
   if (now < st.touchUntil) return '操作中';
   if (settings.offHours === 'stop' && !marketsInList().some((m) => M.marketPhase(now, m).open)) return CD_OFFHOURS;
@@ -848,7 +849,27 @@ async function voiceTick(now) {
     await announce(ses.which, pick('^N225'), pick('1306'));
   } finally { voiceBusy = false; }
 }
+/* 読み上げの間は、指数ボード（ON のとき）を出したままにし、自動切替を止める。読み終わったら次の銘柄へ。
+   設定画面を開いているとき（試聴など）は、ボードが見えないので出さない */
+function boardForVoice() {
+  if (!settings.board.on || !boardCodes().length || st.settingsOpen || enabledCount() === 0) return false;
+  st.reading = true;
+  if (!bd.shown) showBoard();
+  D.refreshTicker(); // 更新の時期が来ている指数があれば、まとめて1回で最新に（来ていなければ通信しない）
+  renderCountdown();
+  return true;
+}
+function releaseBoardForVoice() {
+  st.reading = false;
+  if (bd.shown && !st.settingsOpen) go(1, false, true); // いつもの株価・チャート画面へ
+  else { resetCountdown(); renderCountdown(); }
+}
 async function announce(which, n225, topix) {
+  if (!closeSentences(which, { n225, topix }).length) return null; // 読む値が無い
+  const hold = boardForVoice();
+  try { return await announceNow(which, n225, topix); } finally { if (hold) releaseBoardForVoice(); }
+}
+async function announceNow(which, n225, topix) {
   const lines = closeSentences(which, { n225, topix });
   if (!lines.length) return null; // 読む値が無い
   // ふつうは、用意した声の部品をつないで、チャイムと一緒に音声として再生する（マナーモードや、日本語の声が無い端末でも鳴る）
