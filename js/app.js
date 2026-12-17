@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261217114521';
-import * as D from './data.js?v=20261217114521';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217114521';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217114521';
-import { Rotator } from './ticker.js?v=20261217114521';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217114521';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217114521';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217114521';
+import * as M from './market.js?v=20261217134928';
+import * as D from './data.js?v=20261217134928';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217134928';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217134928';
+import { Rotator } from './ticker.js?v=20261217134928';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217134928';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217134928';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217134928';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -27,6 +27,7 @@ const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて�
    銘柄の選び方・データの取り方はティッカーと同じ（登録銘柄に無い銘柄は表示対象OFFで加え、まとめて取得に相乗りさせる） */
 const BOARD_DEFAULT = ['^N225', '1306', '^DJI', '^GSPC', '^IXIC', '^SOX'];
 const BOARD_MAX = 8; // 遠くからでも読める大きさで1画面に収まる数
+const BOARD_SEC_MIN = 3; // 指数ボードを出しておく秒数の下限
 const TK_SECS = [1, 2, 3, 5, 10, 15, 20, 25, 30]; // 切り替え間隔の選択肢（秒）。ほかの秒数（1〜300秒）はカスタムで入力
 const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上部（上のバー）／下部（チャートの下）／非表示
 const TK_ALIGNS = ['left', 'center', 'right']; // 下部に表示するときの位置：左端／真ん中／右端
@@ -51,7 +52,7 @@ const DEFAULTS = {
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
   tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
   // 指数ボード：表示する・何枚ごと（2〜99）・表示する銘柄
-  board: { on: true, every: 10, codes: BOARD_DEFAULT.slice() },
+  board: { on: true, every: 10, sec: 10, codes: BOARD_DEFAULT.slice() },
 };
 const VOICE_KEYS = ['voiceOn', 'voiceAM', 'voicePM', 'voiceN225', 'voiceTopix'];
 const VOICE_CHK = { voiceOn: 'chkVoiceOn', voiceAM: 'chkVoiceAM', voicePM: 'chkVoicePM', voiceN225: 'chkVoiceN225', voiceTopix: 'chkVoiceTopix' };
@@ -129,6 +130,7 @@ function cleanSettings(raw) {
     s.board = {
       on: b?.on !== undefined ? !!b.on : true,
       every: Number.isInteger(b?.every) && b.every >= 2 && b.every <= 99 ? b.every : 10,
+      sec: Number.isInteger(b?.sec) && b.sec >= BOARD_SEC_MIN && b.sec <= 300 ? b.sec : 10, // 指数ボードを出しておく秒数（ふだんの切り替え間隔とは別）
       codes: Array.isArray(b?.codes) ? codes(b.codes).slice(0, BOARD_MAX) : BOARD_DEFAULT.slice(),
     };
   }
@@ -692,6 +694,8 @@ async function present(item, entries, seq, loading = false) {
 }
 
 function go(delta, nav = true, auto = false) {
+  // 読み上げの間は、自動の切り替え（データの無い銘柄を飛ばす など）をしない（指数ボードを出したままにする）
+  if (auto && st.reading) return;
   // 指数ボード：表示中なら閉じて、次へ＝その次の銘柄、前へ＝ボードの前に出ていた銘柄
   if (bd.shown) {
     hideBoard();
@@ -717,10 +721,12 @@ function go(delta, nav = true, auto = false) {
   renderCountdown();
 }
 
+// 今の画面を出しておく秒数（指数ボードは別枠の秒数）
+const curSec = () => (bd.shown ? settings.board.sec : settings.interval);
 function resetCountdown() {
-  st.remaining = settings.interval;
+  st.remaining = curSec();
   // 先読みのタイミングに0〜3秒のばらつきを入れる（毎回同じリズムの機械的な通信にしない）
-  const baseLead = Math.min(PREFETCH_SEC, settings.interval - 2);
+  const baseLead = Math.min(PREFETCH_SEC, curSec() - 2);
   st.lead = Math.max(1, baseLead - Math.floor(Math.random() * Math.min(4, baseLead)));
 }
 async function prefetch(code) {
@@ -786,21 +792,24 @@ function chimeTick(now) {
   toast(ev.label);
 }
 
-/* 市場の終了時の読み上げ（前場の終わり 11:30・大引け 15:30 のあと、各1日1回）
+/* 市場の終了後の読み上げ（前場のあとは 12:00、大引けのあとは 16:00 に、各1日1回）
    ・控えめなチャイムのあと、日経平均の終値・前日比と、TOPIX（連動ETF 1306 で代用）の前日比を読む
-   ・まず保存済みのデータを見る（通信しない）。まだ引けの値になっていなければ、2分おきに日経平均・1306 だけを取りに行く
-     （Yahoo の東証データは約20分遅れなので、ふつうは 11:50・15:50 ごろに読む）
-   ・終わりから30分（12:00・16:00）までに引けの値がそろわなければ、その回は読まない
+   ・Yahoo の東証データは約20分遅れなので、11:52・15:52 から引けの値を用意する。まず保存済みのデータを見て（通信しない）、
+     まだ引けの値になっていなければ、2分おきに日経平均・1306 だけを、まとめて1回で取りに行く
+   ・12:00・16:00 になったら読む（そのときアプリを開いていなかったら、12:10・16:10 までに開けば読む）。
+     引けの値がそろわない銘柄は、そろうのを待ち、12:10・16:10 になっても無ければ読まない
    ・通信役のタブだけが読む。株価アラートが鳴っている間は、止まるのを待つ */
 const VOICE_KEY = 'tm.voice.v1';
-const VOICE_START = 2 * 60e3;   // 終わりの2分後から確かめ始める
-const VOICE_UNTIL = 30 * 60e3;  // 終わりの30分後まで待つ
+const VOICE_PREP = 22 * 60e3;   // 終わりの22分後（11:52・15:52）から引けの値を用意する
+const VOICE_AT = 30 * 60e3;     // 終わりの30分後（12:00・16:00）に読む
+const VOICE_UNTIL = 40 * 60e3;  // 終わりの40分後（12:10・16:10）まで待つ
 const VOICE_FETCH_EVERY = 2 * 60e3;
-let voiceBusy = false, voiceFetchAt = 0;
+const VOICE_CHECK_EVERY = 15e3; // 読む時刻を過ぎて値がそろっていないとき、保存済みのデータを見直す間隔
+let voiceBusy = false, voiceFetchAt = 0, voiceCheckAt = 0;
 function voiceSession(now) {
   for (const which of ['am', 'pm']) {
     const end = M.jpSessionEnd(now, which);
-    if (end && now >= end + VOICE_START && now < end + VOICE_UNTIL) return { which, end, id: `${which}|${M.dayKey(now)}` };
+    if (end && now >= end + VOICE_PREP && now < end + VOICE_UNTIL) return { which, end, id: `${which}|${M.dayKey(now)}` };
   }
   return null;
 }
@@ -828,16 +837,21 @@ async function voiceTick(now) {
   if (voiceBusy || !settings.voiceOn) return; // 端末に音声合成が無くても、用意した音声で読む
   const ses = voiceSession(now);
   if (!ses || !settings[ses.which === 'am' ? 'voiceAM' : 'voicePM'] || !D.amLeader()) return;
+  const due = now >= ses.end + VOICE_AT; // 読む時刻（12:00・16:00）を過ぎたか
+  const fetch = now - voiceFetchAt >= VOICE_FETCH_EVERY;
+  // 読む時刻の前は、2分おきの用意だけ。過ぎてからは、そろうまで15秒おきに見直す（毎秒は見ない）
+  if (!due ? !fetch : !fetch && now - voiceCheckAt < VOICE_CHECK_EVERY) return;
   const done = load(VOICE_KEY, []) || [];
   if (done.includes(ses.id)) return;
   const codes = voiceCodes();
   if (!codes.length) return;
   voiceBusy = true;
+  voiceCheckAt = now;
   try {
-    const last = now + 60e3 >= ses.end + VOICE_UNTIL; // この回の最後の確認
-    const fetch = now - voiceFetchAt >= VOICE_FETCH_EVERY;
     if (fetch) voiceFetchAt = now;
     const q = await voiceQuotes(ses.end, codes, fetch);
+    if (!due) return; // 12:00・16:00 まで待つ（値は用意できた）
+    const last = now + 60e3 >= ses.end + VOICE_UNTIL; // この回の最後の確認
     const ready = codes.filter((c) => closeReady(q[c], ses.end));
     if (ready.length < codes.length && !last) return; // まだそろっていない（次の確認で）
     if (alarmPlaying() && alarmKind() === 'alert') return; // 株価アラートが止まってから
@@ -900,7 +914,7 @@ function tick() {
   warmTick(now);
   if (!pauseReason(now) && enabledCount() > 0) {
     st.remaining--;
-    const lead = st.lead ?? Math.min(PREFETCH_SEC, settings.interval - 2);
+    const lead = st.lead ?? Math.min(PREFETCH_SEC, curSec() - 2);
     // 次が指数ボードなら、指数の値を（更新の時期が来ていれば）まとめて1回で最新にしておく。銘柄の先読みはボードの間に行う
     if (st.remaining === lead) { if (boardDue()) D.refreshTicker(); else prefetch(nextCode()); }
     if (st.remaining <= 0) go(1, false, true);
@@ -1040,14 +1054,23 @@ if ('ResizeObserver' in window) new ResizeObserver(() => {
    数値は保存済みの控え（quotes）から出すだけで、この表示のための通信はしない（ティッカーと同じく、まとめて取得に相乗り）。
    文字の大きさは、画面に収まるいちばん大きな大きさにする（横に広い画面では2列にした方が大きくなるなら2列）。 */
 const boardEl = $('board');
-const bd = { shown: false, count: 1, fitKey: '' }; // count：前に指数ボードを出してから表示した株価・チャートの枚数
+const bd = { shown: false, count: 1, fitKey: '', lay: 'stack' }; // count：前に指数ボードを出してから表示した株価・チャートの枚数
 // sample：大きさを測るとき用。値がまだ無い・短いときも、ふつうの指数の桁数で測る（値が届いても大きさが変わらないように）
+// lay：前日比（±）と（%）の並べ方。'stack'＝現在値の右に上下2段、'line'＝現在値の右に横に並べて大きく（横長の画面向け）、
+//      'tall'＝現在値の下に横に並べて大きく（縦長の画面向け）
+const BD_SUB = { stack: 0.5, line: 0.64, tall: 0.6 }; // 前日比（±・%）の文字の大きさ（現在値に対して。style.css と同じ値）
 const longer = (a, b) => (a.length >= b.length ? a : b);
-const boardRow = (c, sample = false) => {
+const boardRow = (c, sample = false, lay = bd.lay) => {
   const t = quoteText(c);
   if (sample) { t.price = longer(t.price, '00,000.00'); t.chg = longer(t.chg, '+0,000.00'); t.pct = longer(t.pct, '+0.00%'); }
-  return `<tr data-code="${esc(c)}"><th class="bd-name">${esc(tkLabel(c))}</th><td class="bd-price">${t.price}</td>`
-    + `<td class="bd-chg ${t.dir}"><span>${t.chg || '&nbsp;'}</span><span>${t.pct || '&nbsp;'}</span></td></tr>`;
+  const head = `<tr data-code="${esc(c)}"><th class="bd-name">${esc(tkLabel(c))}</th><td class="bd-price">${t.price}</td>`;
+  if (lay === 'tall') {
+    return `<tr data-code="${esc(c)}"><th class="bd-name">${esc(tkLabel(c))}</th><td class="bd-price bd-tall"><div>${t.price}</div>`
+      + `<div class="bd-sub ${t.dir}"><span>${t.chg || '&nbsp;'}</span><span>${t.pct || '&nbsp;'}</span></div></td></tr>`;
+  }
+  return lay === 'line'
+    ? `${head}<td class="bd-chg bd-ln ${t.dir}">${t.chg || '&nbsp;'}</td><td class="bd-pct bd-ln ${t.dir}">${t.pct || '&nbsp;'}</td></tr>`
+    : `${head}<td class="bd-chg ${t.dir}"><span>${t.chg || '&nbsp;'}</span><span>${t.pct || '&nbsp;'}</span></td></tr>`;
 };
 function renderBoard() {
   const codes = boardCodes();
@@ -1056,9 +1079,9 @@ function renderBoard() {
     const per = Math.ceil(rows.length / cols);
     return Array.from({ length: cols }, (_, i) => `<table class="bd-table">${rows.slice(i * per, (i + 1) * per).join('')}</table>`).join('');
   };
-  const rows = codes.map((c) => boardRow(c, true));
-  const fit = (cols) => {
-    boardEl.innerHTML = html(rows, cols);
+  if (!codes.length) { boardEl.innerHTML = ''; return; }
+  const fit = (cols, lay) => {
+    boardEl.innerHTML = html(codes.map((c) => boardRow(c, true, lay)), cols);
     boardEl.style.fontSize = '100px';
     boardEl.classList.add('measure');
     const cs = getComputedStyle(boardEl);
@@ -1070,12 +1093,18 @@ function renderBoard() {
     boardEl.classList.remove('measure');
     return W > 0 && H > 0 && w && h ? Math.min(220, Math.floor(100 * Math.min(W / w, H / h) * 0.97)) : 0;
   };
-  if (!rows.length) { boardEl.innerHTML = ''; return; }
-  const one = fit(1);
-  const two = rows.length >= 4 ? fit(2) : 0;
-  const best = two > one * 1.08 ? 2 : 1; // 2列の方がはっきり大きくなるときだけ2列
-  boardEl.innerHTML = html(codes.map((c) => boardRow(c)), best);
-  boardEl.style.fontSize = `${Math.max(10, best === 2 ? two : one)}px`;
+  // 並べ方ごとに、1列と2列（2列の方がはっきり大きくなるときだけ2列）で、収まるいちばん大きな文字
+  const best = (lay) => {
+    const one = fit(1, lay), two = codes.length >= 4 ? fit(2, lay) : 0;
+    return two > one * 1.08 ? { lay, cols: 2, fs: two } : { lay, cols: 1, fs: one };
+  };
+  // 現在値がいちばん大きくなる並べ方から15%以内のうち、前日比（±・%）がいちばん大きくなる並べ方にする
+  const cands = ['stack', 'line', 'tall'].map(best);
+  const top = Math.max(...cands.map((x) => x.fs));
+  const pick = cands.filter((x) => x.fs >= top * 0.85).reduce((a, x) => (x.fs * BD_SUB[x.lay] > a.fs * BD_SUB[a.lay] ? x : a));
+  bd.lay = pick.lay;
+  boardEl.innerHTML = html(codes.map((c) => boardRow(c)), pick.cols);
+  boardEl.style.fontSize = `${Math.max(10, pick.fs)}px`;
   bd.fitKey = boardKey();
 }
 // 大きさを測り直す必要があるかの目印（銘柄・文字数・画面の大きさ）
@@ -1139,17 +1168,19 @@ function fitStatus() {
   const sameRow = tkEl.parentNode === bar && !tkEl.hidden && getComputedStyle(bar).display !== 'grid';
   const markets = sameRow ? [...new Set(activeCodes().map((c) => marketOf(c)))].sort() : [];
   if (sameRow && !markets.length) markets.push('JP');
-  const key = sameRow ? `${markets.join(',')}|${getComputedStyle(el).fontSize}|${getComputedStyle(cd).fontSize}|${settings.showCountdown}|${settings.interval}|${settings.offHours}` : '';
+  const key = sameRow ? `${markets.join(',')}|${getComputedStyle(el).fontSize}|${getComputedStyle(cd).fontSize}|${settings.showCountdown}|${cdMaxSec()}|${settings.offHours}` : '';
   if (key !== statusKey) {
     statusKey = key;
     if (sameRow) {
       statusMax = measureTexts(el.parentNode, '', markets.flatMap((m) => M.phaseTexts(m).map((t) => `${M.MARKET_LABEL[m] || '東証'}・${t}`)));
-      cdMax = settings.showCountdown ? measureTexts(bar, 'countdown', [`残り ${settings.interval}秒`, ...CD_TEXTS, ...(settings.offHours === 'stop' ? [CD_OFFHOURS] : [])]) : 0;
+      cdMax = settings.showCountdown ? measureTexts(bar, 'countdown', [`残り ${cdMaxSec()}秒`, ...CD_TEXTS, ...(settings.offHours === 'stop' ? [CD_OFFHOURS] : [])]) : 0;
     }
   }
   alignKey = '';
   alignTop();
 }
+// 「残り〇秒」のいちばん長い秒数（指数ボードの秒数の方が長いこともある）
+const cdMaxSec = () => Math.max(settings.interval, settings.board.on ? settings.board.sec : 0);
 function alignTop() {
   const el = $('statusText'), cd = $('countdown'), box = $('status');
   if (!statusKey) {
@@ -2022,11 +2053,13 @@ function renderViewDialog() {
   const b = settings.board, bn = b.codes.length;
   setIf($('bdOn'), 'checked', b.on);
   if (document.activeElement !== $('bdEvery')) setIf($('bdEvery'), 'value', String(b.every));
+  if (document.activeElement !== $('bdSec')) setIf($('bdSec'), 'value', String(b.sec));
   setIf($('bdEveryRow'), 'className', `row${b.on ? '' : ' off'}`);
+  setIf($('bdSecRow'), 'className', `row${b.on ? '' : ' off'}`);
   setIf($('bdItems'), 'className', `vm-fav${bn ? ' reg' : ''}`);
   setIf($('bdItemsCnt'), 'textContent', bn ? `${bn}銘柄` : '未登録');
   setIf($('bdNote'), 'textContent', !b.on ? '' : !bn ? '「表示する銘柄」で、表示する指数を選んでください'
-    : `株価・チャートを${b.every - 1}枚表示するごとに、${b.every}枚目に指数ボードを表示します（${settings.interval}秒間）`);
+    : `株価・チャートを${b.every - 1}枚表示するごとに、${b.every}枚目に指数ボードを${b.sec}秒間表示します`);
 }
 // 表示位置の選択肢（上部／下部（左端・中央・右端）／非表示）と、設定（pos・align）の対応
 const tkPlace = () => (settings.tk.pos === 'bottom' ? `bottom-${settings.tk.align}` : settings.tk.pos);
@@ -2089,6 +2122,20 @@ $('bdEvery').addEventListener('change', () => setBoardEvery($('bdEvery').value))
 $('bdEvery').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setBoardEvery($('bdEvery').value); } });
 $('bdMinus').addEventListener('click', () => setBoardEvery(Math.max(2, settings.board.every - 1)));
 $('bdPlus').addEventListener('click', () => setBoardEvery(settings.board.every + 1));
+// 指数ボードを出しておく秒数（3〜300秒。ふだんの切り替え間隔とは別）。入力の途中では変えず、確定したときに反映する
+function setBoardSec(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 1) { $('bdSec').value = String(settings.board.sec); return; }
+  const sec = Math.min(300, Math.max(BOARD_SEC_MIN, n));
+  $('bdSec').value = String(sec);
+  if (sec === settings.board.sec) return;
+  settings.board.sec = sec;
+  saveBoard();
+}
+$('bdSec').addEventListener('change', () => setBoardSec($('bdSec').value));
+$('bdSec').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setBoardSec($('bdSec').value); } });
+$('bdSecMinus').addEventListener('click', () => setBoardSec(Math.max(BOARD_SEC_MIN, settings.board.sec - 1)));
+$('bdSecPlus').addEventListener('click', () => setBoardSec(settings.board.sec + 1));
 $('bdItems').addEventListener('click', () => openFavEditor(0, 'bd'));
 // 指数ボードの銘柄を保存する。登録銘柄に無い銘柄はティッカー用と同じく表示対象OFFで加え、使わなくなったものは外す
 function saveBoardCodes(codes) {

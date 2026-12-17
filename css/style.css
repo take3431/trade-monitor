@@ -816,12 +816,21 @@ body:not(.in-settings) .topbar .brand { display: none; }
 .bd-table th, .bd-table td { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: middle; }
 .bd-name { text-align: left; font-size: .5em; font-weight: 700; padding: 0 .5em 0 .7em; border-left: 1px solid var(--border); border-radius: .3em 0 0 .3em; }
 .bd-price { text-align: right; font-weight: 700; padding: .04em .18em .04em .25em; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.bd-chg { text-align: right; font-size: .4em; font-weight: 700; padding: 0 .8em 0 .5em; border-right: 1px solid var(--border); border-radius: 0 .5em .5em 0; font-variant-numeric: tabular-nums; }
+.bd-chg { text-align: right; font-size: .5em; font-weight: 700; padding: 0 .7em 0 .45em; border-right: 1px solid var(--border); border-radius: 0 .4em .4em 0; font-variant-numeric: tabular-nums; }
 .bd-chg span { display: block; }
-.bd-chg.up { color: var(--up); }
-.bd-chg.down { color: var(--down); }
+/* 横に並べるとき（縦に余裕のある横長の画面）：前日比（±）と（%）を1行で、さらに大きく */
+.bd-ln { font-size: .64em; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.bd-chg.bd-ln { padding: 0 .2em 0 .4em; border-right: 0; border-radius: 0; }
+.bd-pct.bd-ln { padding: 0 .55em 0 .3em; border-right: 1px solid var(--border); border-radius: 0 .3em .3em 0; }
+/* 縦長の画面：前日比（±）と（%）を現在値の下に1行で、大きく */
+.bd-price.bd-tall { padding: .06em .45em .1em .25em; border-right: 1px solid var(--border); border-radius: 0 .3em .3em 0; }
+.bd-sub { font-size: .6em; line-height: 1.1; letter-spacing: -.01em; }
+.bd-sub span + span { margin-left: .6em; }
+.bd-chg.up, .bd-pct.up, .bd-sub.up { color: var(--up); }
+.bd-chg.down, .bd-pct.down, .bd-sub.down { color: var(--down); }
 .bd-every { display: inline-flex; align-items: center; gap: .35rem; }
 .bd-every .icon-btn { width: 2.1rem; height: 2.1rem; border-color: var(--border2); background: var(--surface2); font-size: 1.05rem; font-weight: 700; }
 .row .bd-every input[type=number] { width: 3.6rem; text-align: center; }
+.bd-unit { min-width: 3em; text-align: center; } /* 「枚ごと」「秒間」の幅をそろえて、上下の −・＋ を縦に並べる */
 .bd-opts .vm-favs { margin: .3rem 0; }
 .bd-opts .off { opacity: .45; }
