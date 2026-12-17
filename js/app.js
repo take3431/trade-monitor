@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261217134928';
-import * as D from './data.js?v=20261217134928';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217134928';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217134928';
-import { Rotator } from './ticker.js?v=20261217134928';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217134928';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217134928';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217134928';
+import * as M from './market.js?v=20261217162443';
+import * as D from './data.js?v=20261217162443';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217162443';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217162443';
+import { Rotator } from './ticker.js?v=20261217162443';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217162443';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217162443';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217162443';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -584,7 +584,7 @@ function showEmpty(empty) {
 // 銘柄を表示。キャッシュがあれば非表示レイヤーに描画→即切替、その後必要なら最新データ取得。
 async function show(code, { nav = false, force = false, retry = false, auto = false } = {}) {
   const item = list.find((x) => x.code === code);
-  if (!item) { showEmpty(true); return; }
+  if (!item) { boardOff(); showEmpty(true); return; }
   showEmpty(false);
   if (!retry) st.retry = null;
   const seq = ++st.seq;
@@ -601,9 +601,10 @@ async function show(code, { nav = false, force = false, retry = false, auto = fa
   // 自動切替で、まだデータの無い銘柄は飛ばす（10年分の取り込みは裏で15秒に1件ずつ行う）。
   // 表示のたびに取り込むと、切り替えが速いとき（5秒など）に通信が集中するため。
   // 全銘柄にデータが無いとき（初めて開いたとき）だけは表示し、裏と同じゆっくりした順番で取り込む
-  if (auto && !hasCache && (st.skips = (st.skips || 0) + 1) < Math.min(enabledCount(), 50)) { go(1, false, true); return; }
+  if (auto && !hasCache && (st.skips = (st.skips || 0) + 1) < Math.min(enabledCount(), 50)) { go(1, false, true, true); return; }
   st.skips = 0;
   if (!isSame) await present(item, cached, seq, !hasCache); // 未取得なら銘柄名と「読込中」を先に表示
+  if (seq === st.seq) boardOff(); // 同じ銘柄のまま（入れ替えなし）のときも、閉じかけの指数ボードを消す
 
   if (nav) { await new Promise((r) => setTimeout(r, NAV_FETCH_DELAY)); if (seq !== st.seq) return; }
 
@@ -687,26 +688,34 @@ async function present(item, entries, seq, loading = false) {
   if (seq !== st.seq) return;
   back.root.classList.add('active');
   stages[front].root.classList.remove('active');
+  boardOff(); // 閉じかけの指数ボードは、銘柄の画面が入れ替わるのと同じ瞬間に消す
   back.fitTitle();
   front = 1 - front;
   if (settings.tk.sync) tickerNext(); // メイン画面の切り替えと同時に、ティッカーも次の項目へ
   updateStatus();
 }
 
-function go(delta, nav = true, auto = false) {
+// skip：データの無い銘柄を飛ばして次へ進むとき（表示した枚数に数えず、指数ボードも出さない）
+function go(delta, nav = true, auto = false, skip = false) {
   // 読み上げの間は、自動の切り替え（データの無い銘柄を飛ばす など）をしない（指数ボードを出したままにする）
   if (auto && st.reading) return;
-  // 指数ボード：表示中なら閉じて、次へ＝その次の銘柄、前へ＝ボードの前に出ていた銘柄
+  // 指数ボード：表示中なら閉じて、次へ＝その次の銘柄、前へ＝ボードの前に出ていた銘柄。
+  // ボードは、次の銘柄の画面が描き終わって入れ替わるのと同時に消す（ボードの前の銘柄が一瞬見えないように）
   if (bd.shown) {
-    hideBoard();
-    if (delta < 0 && st.code && activeCodes().length) { resetCountdown(); stages[front].code === st.code ? updateStatus() : show(st.code, { nav, auto }); renderCountdown(); return; }
-  } else if (delta > 0 && enabledCount() > 0 && boardDue()) {
+    hideBoard(true);
+    if (delta < 0 && st.code && activeCodes().length) {
+      resetCountdown();
+      if (stages[front].code === st.code) { boardOff(); updateStatus(); } else show(st.code, { nav, auto });
+      renderCountdown();
+      return;
+    }
+  } else if (delta > 0 && !skip && enabledCount() > 0 && boardDue()) {
     showBoard();
     resetCountdown();
     renderCountdown();
     return;
   }
-  if (delta > 0) bd.count++;
+  if (delta > 0 && !skip) bd.count++;
   // 順番ランダム：全部表示したら、混ぜ直して次の一巡の先頭へ
   const wrapRandom = delta > 0 && randomAtEnd();
   if (wrapRandom) nextRandomCycle();
@@ -716,7 +725,7 @@ function go(delta, nav = true, auto = false) {
     code = activeCodes()[0];
   }
   resetCountdown();
-  if (!code) { showEmpty(true); renderCountdown(); return; }
+  if (!code) { boardOff(); showEmpty(true); renderCountdown(); return; }
   show(code, { nav, auto });
   renderCountdown();
 }
@@ -1038,7 +1047,7 @@ function fitTicker() {
   tkMeasure.remove();
   if (widest > w) tkEl.style.fontSize = `${Math.max(11, Math.floor(max * (w - 2) / widest * 10) / 10)}px`;
 }
-if (document.fonts?.ready) document.fonts.ready.then(() => { statusKey = ''; fitStatus(); fitTicker(); if (bd.shown) renderBoard(); }).catch(() => {});
+if (document.fonts?.ready) document.fonts.ready.then(() => { statusKey = ''; fitStatus(); fitTicker(); if (bd.shown) renderBoard(true); else bd.fitKey = ''; }).catch(() => {});
 // 空いている幅が変わったら（「残り〇秒」の出し入れ・文字数、表示位置の変更など）大きさを合わせ直す
 let tkW = 0, tkFitQueued = false;
 if ('ResizeObserver' in window) new ResizeObserver(() => {
@@ -1054,7 +1063,7 @@ if ('ResizeObserver' in window) new ResizeObserver(() => {
    数値は保存済みの控え（quotes）から出すだけで、この表示のための通信はしない（ティッカーと同じく、まとめて取得に相乗り）。
    文字の大きさは、画面に収まるいちばん大きな大きさにする（横に広い画面では2列にした方が大きくなるなら2列）。 */
 const boardEl = $('board');
-const bd = { shown: false, count: 1, fitKey: '', lay: 'stack' }; // count：前に指数ボードを出してから表示した株価・チャートの枚数
+const bd = { shown: false, closing: false, offTimer: 0, count: 1, fitKey: '', lay: 'stack', cols: 1, fs: 0 }; // count：前に指数ボードを出してから表示した株価・チャートの枚数
 // sample：大きさを測るとき用。値がまだ無い・短いときも、ふつうの指数の桁数で測る（値が届いても大きさが変わらないように）
 // lay：前日比（±）と（%）の並べ方。'stack'＝現在値の右に上下2段、'line'＝現在値の右に横に並べて大きく（横長の画面向け）、
 //      'tall'＝現在値の下に横に並べて大きく（縦長の画面向け）
@@ -1072,7 +1081,7 @@ const boardRow = (c, sample = false, lay = bd.lay) => {
     ? `${head}<td class="bd-chg bd-ln ${t.dir}">${t.chg || '&nbsp;'}</td><td class="bd-pct bd-ln ${t.dir}">${t.pct || '&nbsp;'}</td></tr>`
     : `${head}<td class="bd-chg ${t.dir}"><span>${t.chg || '&nbsp;'}</span><span>${t.pct || '&nbsp;'}</span></td></tr>`;
 };
-function renderBoard() {
+function renderBoard(remeasure = false) {
   const codes = boardCodes();
   for (const c of codes) ensureQuote(c); // 控えに無い銘柄だけ、保存済みのデータから読む（通信しない）
   const html = (rows, cols) => {
@@ -1080,6 +1089,12 @@ function renderBoard() {
     return Array.from({ length: cols }, (_, i) => `<table class="bd-table">${rows.slice(i * per, (i + 1) * per).join('')}</table>`).join('');
   };
   if (!codes.length) { boardEl.innerHTML = ''; return; }
+  // 前に測ったときと同じ銘柄・桁数・画面の大きさなら、測り直さずに同じ並べ方・大きさで書くだけ（処理を軽く）
+  if (!remeasure && bd.fs && boardKey() === bd.fitKey) {
+    boardEl.innerHTML = html(codes.map((c) => boardRow(c)), bd.cols);
+    boardEl.style.fontSize = `${bd.fs}px`;
+    return;
+  }
   const fit = (cols, lay) => {
     boardEl.innerHTML = html(codes.map((c) => boardRow(c, true, lay)), cols);
     boardEl.style.fontSize = '100px';
@@ -1103,8 +1118,10 @@ function renderBoard() {
   const top = Math.max(...cands.map((x) => x.fs));
   const pick = cands.filter((x) => x.fs >= top * 0.85).reduce((a, x) => (x.fs * BD_SUB[x.lay] > a.fs * BD_SUB[a.lay] ? x : a));
   bd.lay = pick.lay;
+  bd.cols = pick.cols;
+  bd.fs = Math.max(10, pick.fs);
   boardEl.innerHTML = html(codes.map((c) => boardRow(c)), pick.cols);
-  boardEl.style.fontSize = `${Math.max(10, pick.fs)}px`;
+  boardEl.style.fontSize = `${bd.fs}px`;
   bd.fitKey = boardKey();
 }
 // 大きさを測り直す必要があるかの目印（銘柄・文字数・画面の大きさ）
@@ -1123,14 +1140,27 @@ function boardQuote(code) {
 function showBoard() {
   bd.shown = true;
   bd.count = 0;
-  boardEl.hidden = false;
+  bd.closing = false;
+  clearTimeout(bd.offTimer);
+  boardEl.hidden = false; // 大きさを測るため先に出す（描かれるのは中身を決めたあと。同じ画面の大きさ・桁数なら測り直さない）
   $('monitor').classList.add('on-board');
   renderBoard();
   if (settings.tk.sync) tickerNext();
 }
-function hideBoard() {
+// later：すぐには消さず、次の銘柄の画面に入れ替わるときに消す（boardOff）。念のため1.5秒で必ず消す
+function hideBoard(later = false) {
   if (!bd.shown) return;
   bd.shown = false;
+  if (!later) { boardOff(); return; }
+  bd.closing = true;
+  clearTimeout(bd.offTimer);
+  bd.offTimer = setTimeout(boardOff, 1500);
+}
+function boardOff() {
+  if (bd.shown) return;
+  bd.closing = false;
+  clearTimeout(bd.offTimer);
+  if (boardEl.hidden) return;
   boardEl.hidden = true;
   $('monitor').classList.remove('on-board');
 }
