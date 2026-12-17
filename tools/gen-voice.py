@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """読み上げ用の音声部品（voice/*.mp3）を作る。
 
-    pip install pyopenjtalk-plus numpy     # ffmpeg も必要
-    python3 tools/gen-voice.py
+声：VOICEVOX（VOICEVOX CORE）の「No.7」アナウンス（スタイル ID 30）。ニュースのような落ち着いた読み方の声。
+    クレジット「VOICEVOX:No.7」が必要（アプリの設定画面の下とREADMEに記載）。個人の非商用での利用は可。
+    規約：https://voiceseven.com/#j0200 ／ VOICEVOX 音声モデル利用規約（voicevox_vvm の TERMS.txt）
+
+準備（VOICEVOX_DIR に次の3つを置く。どれも GitHub の公式リリースから取れる）
+    voicevox_onnxruntime-linux-x64-1.23.2/   VOICEVOX/onnxruntime-builder のリリース
+    open_jtalk_dic_utf_8-1.11/               r9y9/open_jtalk のリリース（v1.11.1）
+    models/6.vvm                             VOICEVOX/voicevox_vvm のリリース（0.17.1）
+    pip install voicevox_core-0.17.1-cp310-abi3-manylinux_2_34_x86_64.whl numpy   # VOICEVOX/voicevox_core のリリース。ffmpeg も必要
+    VOICEVOX_DIR=… python3 tools/gen-voice.py
 
 端末の音声合成（speechSynthesis）は、日本語の声が入っていない端末（Amazon の Fire タブレットなど）や、
 iPhone のマナーモードでは声が出ないことがある。そこで、声をあらかじめ音声ファイルにしておき、
 アプリの中でつなぎ合わせて、ふつうの音声（audio 要素）として再生する。
-
-声：Open JTalk（修正BSD）＋ HTS 音声「Mei」（MMDAgent、名古屋工業大学、CC BY 3.0）
 
 聞き取りやすくするための工夫
   ・数字を細かく切らない。「ごまんいっせん」「にひゃくさんじゅうよえん」「れいてんろくにーパーセント」のように、
@@ -16,11 +22,11 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
   ・続きがある部品は読点「、」付きで作る（文の終わりのように声が下がりきらない）
   ・前後の無音は、弱い子音（「す」「ふ」など）を削らないよう控えめに削る
   ・部品ごとの音量（実効値）をそろえる（つないだときに声の大きさが揺れない）
-  ・32kHz・48kbps の MP3（以前の 24kHz・40kbps より、さ行などの子音がはっきりする）
+  ・24kHz（VOICEVOX の声の標本化周波数）・48kbps の MP3
 
 部品（すべてモノラルの MP3）
   p_*.mp3        決まった言い回し（「本日の取引が終わりました」など）
-  k{X}_{Y}.mp3   X万Y千（続きあり）。X=0〜19、Y=0〜9（0_0 は無し）  例：k5_1 =「ごまんいっせん、」
+  k{X}_{Y}.mp3   X万Y千（続きあり）。X=0〜19、Y=0〜9（0_0 は無し）  例：k5_1 =「ごまんいっせん、」、k0_1 =「せん、」
   ky{X}_{Y}.mp3  X万Y千円（下3桁が0のとき）                          例：ky5_0 =「ごまんえん。」
   y{Z}.mp3       Z円（0〜999）                                       例：y234 =「にひゃくさんじゅうよえん。」
   q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで。「.」は「_」）
@@ -31,13 +37,18 @@ import pathlib
 import subprocess
 import sys
 
+import io
+import os
+import wave
+
 import numpy as np
-import pyopenjtalk
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / 'voice'
+VV = pathlib.Path(os.environ.get('VOICEVOX_DIR', ROOT / 'voicevox'))
+STYLE = 30         # No.7 アナウンス
 SPEED = 0.95       # 少しゆっくり（離れた所からでも聞き取りやすく）
-OUT_SR = 32000     # 出力の標本化周波数（アプリの voice.js の SR と同じにする）
+SR = 24000         # VOICEVOX の声の標本化周波数
 BITRATE = '48k'
 
 PHRASES = {
@@ -72,7 +83,7 @@ def clips():
         for y in range(0, 10):
             if x == 0 and y == 0:
                 continue
-            head = (f'{x}万' if x else '') + (f'{y}千' if y else '')
+            head = (f'{x}万' if x else '') + (('千' if not x and y == 1 else f'{y}千') if y else '')  # 1,205円は「せんにひゃく…」
             out[f'k{x}_{y}'] = head + '、'
             out[f'ky{x}_{y}'] = head + '円。'
     for z in range(0, 1000):
@@ -107,10 +118,30 @@ def trim(x, sr):
     return y
 
 
+syn = None
+
+
+def init():
+    global syn
+    from voicevox_core.blocking import Onnxruntime, OpenJtalk, Synthesizer, VoiceModelFile
+    ort = Onnxruntime.load_once(filename=str(VV / 'voicevox_onnxruntime-linux-x64-1.23.2/lib/libvoicevox_onnxruntime.so.1.23.2'))
+    syn = Synthesizer(ort, OpenJtalk(str(VV / 'open_jtalk_dic_utf_8-1.11')), cpu_num_threads=1)
+    with VoiceModelFile.open(str(VV / 'models/6.vvm')) as m:
+        syn.load_voice_model(m)
+
+
 def render(item):
     name, text = item
-    x, sr = pyopenjtalk.tts(text, speed=SPEED)
-    x = trim(x.astype(np.float64), sr)
+    q = syn.create_audio_query(text, STYLE)
+    q.speed_scale = SPEED
+    q.pre_phoneme_length = 0.05
+    q.post_phoneme_length = 0.05
+    q.output_sampling_rate = SR
+    wav = syn.synthesis(q, STYLE)
+    with wave.open(io.BytesIO(wav)) as w:                           # 16bit・モノラルの WAV
+        sr = w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
+    x = trim(x, sr)
     # 声の大きさをそろえる：声のある部分の実効値を一定に。ピークは 0.95 まで
     voiced = x[np.abs(x) > np.abs(x).max() * 0.05]
     rms = np.sqrt(np.mean(voiced ** 2)) if len(voiced) else 1
@@ -120,7 +151,7 @@ def render(item):
         x *= 31000 / peak
     pcm = np.clip(x, -32768, 32767).astype('<i2').tobytes()
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(sr), '-ac', '1', '-i', 'pipe:0',
-           '-ar', str(OUT_SR), '-c:a', 'libmp3lame', '-b:a', BITRATE, '-map_metadata', '-1', '-write_xing', '0',
+           '-c:a', 'libmp3lame', '-b:a', BITRATE, '-map_metadata', '-1', '-write_xing', '0',
            str(OUT / f'{name}.mp3')]
     subprocess.run(cmd, input=pcm, check=True)
     return name
@@ -133,7 +164,7 @@ def main():
     for f in OUT.glob('*.mp3'):        # 使わなくなった部品は消す
         if f.name not in keep:
             f.unlink()
-    with multiprocessing.Pool() as pool:
+    with multiprocessing.Pool(initializer=init) as pool:
         for i, _ in enumerate(pool.imap_unordered(render, items, chunksize=16), 1):
             if i % 200 == 0:
                 print(f'{i}/{len(items)}', file=sys.stderr)
