@@ -1,20 +1,21 @@
 /* 市場の終了時の読み上げ（ブラウザの音声合成 SpeechSynthesis を使う。端末の中だけで処理し、通信はしない）
-   ・日本語の声のうち、自然に聞こえるもの（Microsoft の「Natural」・Google・Apple の Kyoko / O-Ren など）を優先して選ぶ
+   ・端末の中だけで読む日本語の声（localService）だけを使う。ネット経由で読む声（Microsoft の Online・Google など）は使わない
+     （通信先を株価の Yahoo だけにするため）。その中で自然に聞こえるもの（Apple の Kyoko / O-Ren など）を優先して選ぶ
    ・文を短く区切って1文ずつ読み、文と文の間に少し間を空ける（一気に読むより、聞き取りやすく自然になる）
    ・数字は読みやすい形にしてから渡す（例：60,123.45 → 「60,123円」、1.20% → 「1.2パーセント」） */
 
 export const speechSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
 // 自然に聞こえやすい声の名前（上にあるほど優先）
-const PREFER = [/Natural/i, /Online/i, /Google/i, /Nanami|Keita|Aoi|Daichi|Mayu|Naoki|Shiori/i, /Kyoko|O-?Ren|Otoya|Hattori|Sakura/i, /Haruka|Ayumi|Ichiro|Sayaka/i];
+const PREFER = [/Nanami|Keita|Aoi|Daichi|Mayu|Naoki|Shiori/i, /Kyoko|O-?Ren|Otoya|Hattori|Sakura/i, /Haruka|Ayumi|Ichiro|Sayaka/i];
 const ss = () => window.speechSynthesis;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const badVoices = new Set(); // 読もうとして失敗した声（通信が要る声が使えない など）。次からは選ばない
 function pickVoice() {
-  const all = ss().getVoices().filter((v) => /^ja(-|_|$)/i.test(v.lang) && !badVoices.has(v.voiceURI || v.name));
+  const all = ss().getVoices().filter((v) => /^ja(-|_|$)/i.test(v.lang) && v.localService && !badVoices.has(v.voiceURI || v.name));
   if (!all.length) return null;
   const rank = (v) => { const i = PREFER.findIndex((re) => re.test(v.name)); return i < 0 ? PREFER.length : i; };
-  return all.sort((a, b) => rank(a) - rank(b) || Number(b.localService) - Number(a.localService))[0];
+  return all.sort((a, b) => rank(a) - rank(b))[0];
 }
 // 声の一覧は、ページを開いてすぐには空のことがある（Android の Chrome など）。届くまで少し待つ
 async function voicesReady(timeout = 1500) {
@@ -81,7 +82,7 @@ function sayOne(text, voice, rate, pitch) {
 }
 
 /* 文の配列を順に読む。{ ok：1文でも読めたか, error：1文も読めなかったときの失敗の種類 } を返す
-   ・選んだ声で失敗したら（通信が要る声が使えない など）、声を指定せずに（端末の標準の日本語の声で）読み直す */
+   ・選んだ声で失敗したら、端末の中の別の日本語の声で1回だけ読み直す。端末の中に日本語の声が無ければ読まない */
 export async function speak(sentences, { rate = 0.98, pitch = 1, gap = 280 } = {}) {
   if (!speechSupported()) return { ok: false, error: 'unsupported' };
   if (!sentences.length) return { ok: false, error: 'empty' };
@@ -94,11 +95,13 @@ export async function speak(sentences, { rate = 0.98, pitch = 1, gap = 280 } = {
   for (const text of sentences) {
     if (me !== run) return { ok: spoke > 0, error: 'stopped' };
     const voice = pickVoice();
+    if (!voice) { lastErr = 'voice-unavailable'; break; }
     let r = await sayOne(text, voice, rate, pitch);
     if (me !== run) return { ok: spoke > 0, error: 'stopped' };
-    if (r.error && voice) {
+    if (r.error) {
       badVoices.add(voice.voiceURI || voice.name);
-      r = await sayOne(text, null, rate, pitch);
+      const other = pickVoice();
+      if (other) r = await sayOne(text, other, rate, pitch);
     }
     if (r.error) lastErr = r.error; else spoke++;
     if (me !== run) return { ok: spoke > 0, error: 'stopped' };

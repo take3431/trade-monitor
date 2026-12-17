@@ -19,14 +19,17 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
 聞き取りやすくするための工夫
   ・数字を細かく切らない。「ごまんいっせん」「にひゃくさんじゅうよえん」「れいてんろくにーパーセント」のように、
     ひと息で読むまとまりごとに1つの部品にする（つなぎ目が数字の途中に来ないので、抑揚が自然になる）
-  ・続きがある部品は読点「、」付きで作る（文の終わりのように声が下がりきらない）
+  ・数字のうち後ろに続きがある部品（「ごまんいっせん」「れいてんろくにーパーセント」など）と「上がりました」などは、
+    続けて読んだ文（例：「5万1千500円。」「0.62パーセント上がりました。」）を合成して、その部分だけを切り出す。
+    文の途中の抑揚のまま切り出すので、つないだときに読点や文の終わりのような切れ目が入らない
+  ・数字が細かく区切られて読まれる所（「ろく／にーパーセント」「じゅう／にまん」）は、ひとつのまとまり（アクセント句）にまとめる
   ・前後の無音は、弱い子音（「す」「ふ」など）を削らないよう控えめに削る
   ・部品ごとの音量（実効値）をそろえる（つないだときに声の大きさが揺れない）
   ・24kHz（VOICEVOX の声の標本化周波数）・48kbps の MP3
 
 部品（すべてモノラルの MP3）
   p_*.mp3        決まった言い回し（「本日の取引が終わりました」など）
-  k{X}_{Y}.mp3   X万Y千（続きあり）。X=0〜19、Y=0〜9（0_0 は無し）  例：k5_1 =「ごまんいっせん、」、k0_1 =「せん、」
+  k{X}_{Y}.mp3   X万Y千（続きあり）。X=0〜19、Y=0〜9（0_0 は無し）  例：k5_1 =「ごまんいっせん」、k0_1 =「せん」
   ky{X}_{Y}.mp3  X万Y千円（下3桁が0のとき）                          例：ky5_0 =「ごまんえん。」
   y{Z}.mp3       Z円（0〜999）                                       例：y234 =「にひゃくさんじゅうよえん。」
   q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで。「.」は「_」）
@@ -77,24 +80,35 @@ def pct_key(v):
     return s
 
 
+# 部品の作り方：(文, 切り出す範囲, まとめ方)
+#   範囲 'all'：全体 ／ 'head'：最後の句（例の「500円」「上がりました」）より前 ／ 'tail'：「上がりました」などの句から後ろ
+#   まとめ方 'num'：万・千・「〜てん」までをそれぞれ1つのアクセント句に、残りの数字も1つに
+VERB_CTX = '0.5パーセント'
+
+
 def clips():
-    out = {f'p_{k}': v for k, v in PHRASES.items()}
+    out = {}
+    for k, v in PHRASES.items():
+        if k in ('up_past', 'down_past', 'up_now', 'down_now'):
+            out[f'p_{k}'] = (VERB_CTX + v, 'tail', None)
+        else:
+            out[f'p_{k}'] = (v, 'all', None)
     for x in range(0, 20):
         for y in range(0, 10):
             if x == 0 and y == 0:
                 continue
             head = (f'{x}万' if x else '') + (('千' if not x and y == 1 else f'{y}千') if y else '')  # 1,205円は「せんにひゃく…」
-            out[f'k{x}_{y}'] = head + '、'
-            out[f'ky{x}_{y}'] = head + '円。'
+            out[f'k{x}_{y}'] = (head + '500円。', 'head', 'num')
+            out[f'ky{x}_{y}'] = (head + '円。', 'all', 'num')
     for z in range(0, 1000):
-        out[f'y{z}'] = f'{z}円。'
+        out[f'y{z}'] = (f'{z}円。', 'all', None)
     seen = set()
     for i in range(0, 1000):           # 0.00〜9.99
         seen.add(pct_key(i / 100))
     for i in range(100, 300):          # 10.0〜29.9
         seen.add(pct_key(i / 10))
     for s in sorted(seen, key=float):
-        out['q' + s.replace('.', '_')] = f'{s}パーセント'
+        out['q' + s.replace('.', '_')] = (f'{s}パーセント上がりました。', 'head', 'num')
     return out
 
 
@@ -119,6 +133,7 @@ def trim(x, sr):
 
 
 syn = None
+RATE = SR / 256    # VOICEVOX の1フレーム（音の長さは、音素ごとにフレーム数に丸めて合成される）
 
 
 def init():
@@ -130,17 +145,97 @@ def init():
         syn.load_voice_model(m)
 
 
+def ptext(p):
+    return ''.join(m.text for m in p.moras)
+
+
+def is_tail(p):
+    """「上がりました」などの句（数字の後ろの部分）か"""
+    return ptext(p).startswith(('アガ', 'サガ'))
+
+
+def merge_num(aps):
+    """数字の句をまとめる：「〜マン」まで・「〜テン」まで・それより後ろ の3つ（あるものだけ）。それより後ろの句（「500円」「上がりました」）はそのまま"""
+    from voicevox_core import AccentPhrase
+    n = len(aps)
+    while n and (is_tail(aps[n - 1]) or ptext(aps[n - 1]) == 'ゴヒャクエン'):
+        n -= 1
+    groups, cur = [], []
+    for i in range(n):
+        cur.append(aps[i])
+        t = ptext(aps[i])
+        if t.endswith('マン') or t.endswith('テン'):
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    out = []
+    for g in groups:
+        if len(g) == 1:
+            out.append(g[0])
+            continue
+        moras = [m for p in g for m in p.moras]
+        accent = sum(len(p.moras) for p in g[:-1]) + g[-1].accent   # 最後の語のアクセントの位置
+        out.append(AccentPhrase(moras=moras, accent=accent, pause_mora=g[-1].pause_mora))
+    return out + list(aps[n:])
+
+
+def frames(length):
+    return round(length * RATE)
+
+
+def mora_frames(m):
+    return frames(m.consonant_length or 0) + frames(m.vowel_length)
+
+
+def pause_len(p):
+    pm = p.pause_mora
+    if pm is None:
+        return 0
+    return pm['vowel_length'] if isinstance(pm, dict) else pm.vowel_length
+
+
+def scale(p, k):
+    for m in p.moras:
+        if m.consonant_length:
+            m.consonant_length *= k
+        m.vowel_length *= k
+    pm = p.pause_mora
+    if isinstance(pm, dict):
+        pm['vowel_length'] *= k
+    elif pm is not None:
+        pm.vowel_length *= k
+
+
 def render(item):
-    name, text = item
-    q = syn.create_audio_query(text, STYLE)
-    q.speed_scale = SPEED
-    q.pre_phoneme_length = 0.05
-    q.post_phoneme_length = 0.05
+    from voicevox_core import AudioQuery
+    name, (text, part, how) = item
+    aps = syn.create_accent_phrases(text, STYLE)
+    if how == 'num':
+        aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
+    for p in aps:
+        scale(p, 1 / SPEED)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
+    q = AudioQuery.from_accent_phrases(aps)
+    q.speed_scale = 1.0
+    q.pre_phoneme_length = 0.1
+    q.post_phoneme_length = 0.1
     q.output_sampling_rate = SR
     wav = syn.synthesis(q, STYLE)
     with wave.open(io.BytesIO(wav)) as w:                           # 16bit・モノラルの WAV
         sr = w.getframerate()
         x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
+    if part != 'all':
+        # 切り出す位置：「500円」や「上がりました」の句の始まり
+        cut = next(i for i, p in enumerate(aps) if (is_tail(p) if part == 'tail' or text.endswith('ました。') else ptext(p) == 'ゴヒャクエン'))
+        f = frames(q.pre_phoneme_length) + sum(sum(mora_frames(m) for m in p.moras) + frames(pause_len(p)) for p in aps[:cut])
+        at = f * 256
+        fade = int(sr * 0.008)
+        if part == 'head':
+            x = x[:at].copy()
+            x[-fade:] *= np.linspace(1, 0, fade)
+        else:
+            x = x[at:].copy()
+            x[:fade] *= np.linspace(0, 1, fade)
     x = trim(x, sr)
     # 声の大きさをそろえる：声のある部分の実効値を一定に。ピークは 0.95 まで
     voiced = x[np.abs(x) > np.abs(x).max() * 0.05]

@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive } from './market.js?v=20261217110650';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261217110650';
+import { isFresh, dayKey, dataLive } from './market.js?v=20261217114521';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261217114521';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -1251,6 +1251,31 @@ export async function refreshTicker() {
   } catch { /* 次の機会に */ } finally {
     tickerBusy = false;
   }
+}
+
+/* 決まった数銘柄（読み上げの日経平均・TOPIX(ETF) など）を、まとめて1回の通信で最新にする。
+   maxAgeMs より新しい（取引時間外はふだんの有効時間内の）銘柄は取らない。10年分が要る銘柄・まとめて取得で直せない銘柄だけ個別に取る */
+export async function refreshNow(codes, maxAgeMs = 30e3) {
+  if (wiped || isOffline() || cooling() || budgetStatus().over) return;
+  const now = Date.now();
+  const list = [], single = [], waits = [];
+  for (const c of codes) {
+    if (noDataToday(c) || gaveUpToday(c)) continue;
+    if (batchWaiters.has(c)) { waits.push(batchWaiters.get(c).catch(() => {})); continue; }
+    const b = await getStored(c, 'base');
+    if (!b?.bars?.length || needsFull(b, c) || (!cfg.approxOpen && !hasTodayBar(b) && dataLive(now, mkt(c)))) { single.push(c); continue; }
+    const fresh = dataLive(now, mkt(c)) ? now - b.fetchedAt < maxAgeMs : isFresh(b.fetchedAt, ttlFor(mkt(c), now), now, mkt(c));
+    if (!fresh) list.push(c);
+  }
+  await Promise.all(waits);
+  for (const c of single) await loadSet(c, ['1d'], { prio: PRIO.show, maxAgeMs }).catch(() => {});
+  if (!list.length) return;
+  if (cfg.demo) { for (const c of list) await refreshBase(c, PRIO.show).catch(() => {}); return; }
+  let left;
+  const p = runBatch(list, PRIO.show);
+  for (const c of list) { const w = p.then((l) => l.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
+  try { left = await p; } catch { left = new Set(list); } finally { for (const c of list) batchWaiters.delete(c); }
+  for (const c of left) await refreshBase(c, PRIO.show).catch(() => {});
 }
 
 async function refreshViaBatch(code, prio) {

@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261217110650';
-import * as D from './data.js?v=20261217110650';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217110650';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217110650';
-import { Rotator } from './ticker.js?v=20261217110650';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217110650';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217110650';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217110650';
+import * as M from './market.js?v=20261217114521';
+import * as D from './data.js?v=20261217114521';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217114521';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217114521';
+import { Rotator } from './ticker.js?v=20261217114521';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217114521';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217114521';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217114521';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -816,10 +816,8 @@ async function voiceQuotes(end, codes, fetch) {
   for (const c of codes) out[c] = await D.peekQuote(c);
   const need = codes.filter((c) => !closeReady(out[c], end));
   if (need.length && fetch) {
-    for (const c of need) {
-      try { await D.loadSet(c, ['1d'], { prio: D.PRIO.prefetch, maxAgeMs: 60e3 }); } catch { /* 次の機会に */ }
-      out[c] = await D.peekQuote(c);
-    }
+    try { await D.refreshNow(need, 60e3); } catch { /* 次の機会に */ } // そろっていない銘柄を、まとめて1回で
+    for (const c of need) out[c] = await D.peekQuote(c);
   }
   return out;
 }
@@ -1628,10 +1626,8 @@ $('btnVoiceTest').addEventListener('click', async () => {
   const q = {};
   try {
     if (want.length) toast('今の値を取得しています…');
-    for (const c of want) {
-      try { await D.loadSet(c, ['1d'], { prio: D.PRIO.show, maxAgeMs: 30e3 }); } catch { /* 取れなければ保存済みの値 */ }
-      q[c] = await D.peekQuote(c);
-    }
+    try { await D.refreshNow(want, 30e3); } catch { /* 取れなければ保存済みの値 */ }
+    for (const c of want) q[c] = await D.peekQuote(c);
   } finally { voiceTesting = false; }
   // 東証の取引時間中なら今の値（〜ています）、それ以外は直近の終値（〜ました）として読む
   const ok = await announce(['am', 'lunch', 'pm'].includes(M.marketPhase(Date.now(), 'JP').code) ? 'now' : 'last', q['^N225'] || null, q['1306'] || null);
