@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261216175224';
-import * as D from './data.js?v=20261216175224';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261216175224';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261216175224';
-import { Rotator } from './ticker.js?v=20261216175224';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261216175224';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261216175224';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261216175224';
+import * as M from './market.js?v=20261217024933';
+import * as D from './data.js?v=20261217024933';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217024933';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217024933';
+import { Rotator } from './ticker.js?v=20261217024933';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217024933';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217024933';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217024933';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };

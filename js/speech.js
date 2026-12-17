@@ -142,7 +142,7 @@ export function closeSentences(which, { n225 = null, topix = null } = {}) {
   }
   if (topix && topix.pct != null) {
     if (Math.abs(topix.pct) < 0.005) out.push(`TOPIXは、${same}`);
-    else out.push(`TOPIXは、前日比${topix.pct > 0 ? 'プラス' : 'マイナス'}${pctText(topix.pct)}で、${verb(topix.pct)}。`);
+    else out.push(`TOPIXは、${pctText(topix.pct)}${verb(topix.pct)}。`); // 用意した声（voice.js）と同じ言い方
   }
   return out.length > 1 ? out.filter(Boolean) : [];
 }
