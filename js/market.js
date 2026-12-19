@@ -3,7 +3,7 @@ const H = 3600e3;
 const MIN = 60e3;
 
 // 休場日は js/holidays.js（tools/gen-holidays.py で生成、2050年まで）
-import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261217162443';
+import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261219160226';
 
 // 前場 9:00-11:30 / 後場 12:30-15:30（分単位）
 const AM = [540, 690];
@@ -217,6 +217,8 @@ export function dataLive(now = Date.now(), market = 'JP') {
   if (s) return sessPhase(now - (s.delay ?? SESS_DELAY_MS), s).open; // 各国の指数（約15分遅れ）・商品先物（約10分遅れ）
   return market === 'US' ? marketPhase(now, 'US').open : marketPhase(now - JP_DELAY_MS, 'JP').open;
 }
+// データが動き始めてから win 以内か（東証 9:20・12:50 ごろ、米国 9:30 米国東部時間 など）
+export const justOpened = (market, now = Date.now(), win = 10 * MIN) => dataLive(now, market) && !dataLive(now - win, market);
 export function isFresh(fetchedAt, ttlMs, now = Date.now(), market = 'JP') {
   if (!fetchedAt) return false;
   if (!dataLive(now, market)) {

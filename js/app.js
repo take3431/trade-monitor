@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261217162443';
-import * as D from './data.js?v=20261217162443';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261217162443';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261217162443';
-import { Rotator } from './ticker.js?v=20261217162443';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261217162443';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261217162443';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261217162443';
+import * as M from './market.js?v=20261219160226';
+import * as D from './data.js?v=20261219160226';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261219160226';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261219160226';
+import { Rotator } from './ticker.js?v=20261219160226';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261219160226';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261219160226';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261219160226';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -911,9 +911,29 @@ function voiceDisable() {
   for (const k of VOICE_KEYS.slice(1)) $(VOICE_CHK[k]).closest('.row').classList.toggle('off', !on);
 }
 
+/* 市場のデータが動き始めたら（東証 9:20・12:50、米国 23:30 ごろ。15秒の余裕をみて）、ティッカー・指数ボードと、
+   表示中の銘柄をすぐ最新にする（各1回）。ふだんは次に表示するときまで待つので、始まってすぐの値を早く出すため */
+const OPEN_MARGIN = 15e3;
+let liveMk = null;
+function openTick(now) {
+  const ms = planMarkets();
+  const live = ms.filter((m) => M.dataLive(now - OPEN_MARGIN, m));
+  const key = live.join(',');
+  if (key === liveMk) return;
+  const first = liveMk === null;
+  const was = first ? [] : liveMk.split(',');
+  liveMk = key;
+  const opened = live.filter((m) => !was.includes(m));
+  if (first || !opened.length || DEMO) return;
+  tkCheckAt = now;
+  D.refreshTicker();
+  if (st.code && opened.includes(marketOf(st.code)) && !bd.shown && !st.settingsOpen && !document.hidden && enabledCount() > 0) show(st.code);
+}
+
 let tkCheckAt = 0;
 function tick() {
   const now = Date.now();
+  openTick(now);
   // 上部ティッカーの更新（ふだんは個別銘柄の通信に相乗り。通信が無い時間帯だけ、更新の時期が来た銘柄をまとめて1回で）
   if (now - tkCheckAt > 20e3 && !document.hidden && feedCodes().length) { tkCheckAt = now; D.refreshTicker(); }
   emergencyTick(now);

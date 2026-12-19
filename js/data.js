@@ -9,14 +9,21 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive } from './market.js?v=20261217162443';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261217162443';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261219160226';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261219160226';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
 const mkt = marketOfCode;
 // データの有効時間：東証・米国の取引時間外は、それ以外の銘柄（暗号資産・為替・先物など）を長めの間隔で更新する
 const ttlFor = (market, now = Date.now()) => (market !== 'JP' && market !== 'US' && !cfg.coreLive(now) ? Math.max(cfg.ttlMs, cfg.ttlOffMs) : cfg.ttlMs);
+// 取引が始まってすぐ（データが動き始めて10分以内）で、まだ今日の値が届いていない銘柄は、40秒たったら取り直す
+// （始まった直後に取ると、まだ前日の値のことがある。ふつうの間隔（2分〜）まで待たずに、今日の値を早く出す）
+const OPEN_RETRY_MS = 40e3;
+const ttlOf = (code, b, now = Date.now()) => {
+  const m = mkt(code), t = ttlFor(m, now);
+  return b?.meta?.time && justOpened(m, now) && awaitingToday(m, b.meta.time, now) ? Math.min(t, OPEN_RETRY_MS) : t;
+};
 
 const YH = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 
@@ -124,6 +131,7 @@ function routeOrder() {
 }
 
 function routeOk(r) {
+  if (softStreak) { softStreak = 0; saveCool(); }
   const was = routeFails.get(r.id) || cooldown.has(r.id);
   r.score = r.score * 0.7 + 0.3;
   cooldown.delete(r.id);
@@ -134,14 +142,16 @@ function routeOk(r) {
 /* ---- 相手が嫌がり始めたら、すぐに引く ----
    ・回数制限（429）を受けたら全体を止める。30分以内に続けて受けるほど長く（15秒→1分→5分→30分）。
      相手が「何秒待って」と返してきたら（Retry-After）、それより短くはしない。
-   ・10分間に通信の失敗が5回以上あったら、表示中の銘柄以外の通信（先読み・裏の取り込み）を30分止める。 */
+   ・10分間に通信の失敗が5回以上あったら、表示中の銘柄以外の通信（先読み・裏の取り込み）を30分止める。
+     止め終わってすぐ（10分以内）にまた失敗したら、次は倍の長さ止める（30分→1時間→2時間→4時間）。1回でも成功したら元に戻す。
+     中継がつながらない日（週末など）に、30分ごとに何度も試して1日の回数を使い切らないように。 */
 const COOL_KEY = 'tm.cool.v1';
 const rateHits = [];
 const failTimes = [];
-let softHold = 0;
+let softHold = 0, softStreak = 0;
 // 止める時刻と、最近回数制限を受けた時刻は保存しておく（12時間ごとの読み込み直し・版の更新・タブの交代でも続ける）
 function saveCool() {
-  try { localStorage.setItem(COOL_KEY, JSON.stringify({ hold, soft: softHold, hits: rateHits })); } catch { /* ignore */ }
+  try { localStorage.setItem(COOL_KEY, JSON.stringify({ hold, soft: softHold, streak: softStreak, hits: rateHits })); } catch { /* ignore */ }
 }
 function loadCool() {
   try {
@@ -150,6 +160,7 @@ function loadCool() {
     const now = Date.now();
     if (c.hold > now) hold = Math.max(hold, c.hold);
     if (c.soft > now) softHold = Math.max(softHold, c.soft);
+    if (c.soft && now - c.soft < 10 * 60e3) softStreak = Math.max(softStreak, c.streak || 0); // 止め終わってすぐなら、段階を引き継ぐ
     for (const t of c.hits || []) if (now - t < 30 * 60e3 && !rateHits.includes(t)) rateHits.push(t);
     rateHits.sort((a, b) => a - b);
   } catch { /* ignore */ }
@@ -161,11 +172,16 @@ function noteFailure() {
   const now = Date.now();
   while (failTimes.length && now - failTimes[0] > 10 * 60e3) failTimes.shift();
   failTimes.push(now);
-  if (failTimes.length >= 5 && softHold < now) {
-    softHold = now + 30 * 60e3;
-    saveCool();
-    record({ t: now, code: '—', what: '失敗が続いたため、表示中の銘柄以外の通信を30分控えます', route: '—', ok: true, ms: 0, note: '' });
-  }
+  if (softHold >= now) return;
+  const again = softStreak > 0 && now - softHold < 10 * 60e3; // 止め終わってすぐの失敗
+  if (!again && failTimes.length < 5) return;
+  if (!again) softStreak = 0;
+  const min = 30 * 2 ** Math.min(softStreak, 3); // 30分→1時間→2時間→4時間
+  softStreak++;
+  softHold = now + min * 60e3;
+  failTimes.length = 0;
+  saveCool();
+  record({ t: now, code: '—', what: `失敗が続いたため、表示中の銘柄以外の通信を${min < 60 ? `${min}分` : `${min / 60}時間`}控えます`, route: '—', ok: true, ms: 0, note: '' });
 }
 // countHit：同じ1回の取得で複数の経路から回数制限を受けても、段階を上げるのは1回だけ
 function routeFail(r, status, retryAfterMs = 0, countHit = true) {
@@ -1213,7 +1229,7 @@ async function addTickerDue(list, tk, now = Date.now()) {
     if (list.includes(c) || batchWaiters.has(c) || inflight.has(keyOf(c, 'base')) || noDataToday(c) || gaveUpToday(c)) continue;
     const b = await getStored(c, 'base');
     if (!b?.bars?.length || needsFull(b, c)) continue; // まだデータの無い銘柄は、裏の取り込みで10年分を取る
-    const ttl = ttlFor(mkt(c), now);
+    const ttl = ttlOf(c, b, now);
     if (isFresh(b.fetchedAt, ttl / 2, now, mkt(c))) continue;
     if (!isFresh(b.fetchedAt, ttl, now, mkt(c))) due = true;
     list.push(c);
@@ -1226,8 +1242,11 @@ async function addTickerDue(list, tk, now = Date.now()) {
    更新の間隔は個別銘柄と同じ（銘柄数から決めた間隔。取引時間外の銘柄は取らない）。
    この先表示する銘柄で更新の時期が来ているものがあれば、同じ通信に入れる。 */
 let tickerBusy = false;
+// 失敗したら、次に試すまで少しずつ長く待つ（1分→3分→10分→30分→60分）。成功したら元に戻す
+const TK_RETRY_MIN = [1, 3, 10, 30, 60];
+let tkFail = { n: 0, until: 0 };
 export async function refreshTicker() {
-  if (tickerBusy || wiped || !isLeader() || isOffline() || cooling() || budgetStatus().over) return;
+  if (tickerBusy || wiped || !isLeader() || isOffline() || cooling() || budgetStatus().over || Date.now() < tkFail.until) return;
   tickerBusy = true;
   try {
     const now = Date.now();
@@ -1238,7 +1257,7 @@ export async function refreshTicker() {
       if (list.length >= BATCH_MAX) break;
       if (list.includes(c) || batchWaiters.has(c)) continue;
       const b = await getStored(c, 'base');
-      if (!b?.bars?.length || needsFull(b, c) || isFresh(b.fetchedAt, ttlFor(mkt(c), now), now, mkt(c))) continue;
+      if (!b?.bars?.length || needsFull(b, c) || isFresh(b.fetchedAt, ttlOf(c, b, now), now, mkt(c))) continue;
       if (!cfg.approxOpen && !hasTodayBar(b)) continue;
       list.push(c);
     }
@@ -1246,9 +1265,13 @@ export async function refreshTicker() {
     for (const c of list) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
     let left;
     try { left = await p; } finally { for (const c of list) batchWaiters.delete(c); }
+    tkFail = { n: 0, until: 0 };
     // まとめて更新できなかったティッカーの銘柄（足りない日がある・分割など）は、1銘柄ずつ不足分を取る
     for (const c of left) if (tk.has(c)) await refreshBase(c, PRIO.prefetch).catch(() => {});
-  } catch { /* 次の機会に */ } finally {
+  } catch (e) {
+    // 通信の失敗（中継がつながらない など）のときだけ間を空ける。上限・通信切れ・別のタブが通信役 などは次の機会に
+    if (!e?.quiet && !e?.budget) { const n = Math.min(tkFail.n + 1, TK_RETRY_MIN.length); tkFail = { n, until: Date.now() + TK_RETRY_MIN[n - 1] * 60e3 }; }
+  } finally {
     tickerBusy = false;
   }
 }
@@ -1295,7 +1318,7 @@ async function refreshViaBatch(code, prio) {
     if (pos > cfg.liveAhead && dataLive(now, mkt(c))) continue;
     if (list.includes(c) || batchWaiters.has(c)) continue;
     const b = await getStored(c, 'base');
-    if (!b?.bars?.length || isFresh(b.fetchedAt, ttlFor(mkt(c), now), now, mkt(c))) continue;
+    if (!b?.bars?.length || isFresh(b.fetchedAt, ttlOf(c, b, now), now, mkt(c))) continue;
     if (needsFull(b, c)) continue; // 10年分の取り直しが必要な銘柄は、表示するときに個別に取得する
     if (!cfg.approxOpen && !hasTodayBar(b)) continue; // その銘柄を表示するときに個別に取得する
     list.push(c);
@@ -1389,7 +1412,7 @@ export async function loadSet(code, tfs, { force = false, onEntry = null, prio =
     const cur = await getStored(code, kind);
     const fresh = maxAgeMs != null && dataLive(Date.now(), market)
       ? cur && Date.now() - cur.fetchedAt < maxAgeMs
-      : cur && isFresh(cur.fetchedAt, kind === '5m' ? Math.max(cfg.ttl5Ms, 5 * 60e3) : ttlFor(market), Date.now(), market);
+      : cur && isFresh(cur.fetchedAt, kind === '5m' ? Math.max(cfg.ttl5Ms, 5 * 60e3) : ttlOf(code, cur), Date.now(), market);
     if (!force && fresh) continue;
     // 5分足は1日の上限を超えたら取りに行かない（保存済みの5分足があればそれで表示）
     if (kind === '5m' && !force && !cfg.demo && i5Today().n >= cfg.cap5) continue;
