@@ -326,6 +326,8 @@ tr.drag-placeholder td > * { visibility: hidden; }
 .net-head { gap: .5rem; }
 .net-dialog h4 { margin: .2rem 0 0; font-size: .9rem; }
 .net-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.net-break { margin: .45rem 0 0; }
+.net-break:empty { display: none; }
 .net-summary > div { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; display: flex; flex-direction: column; }
 .net-summary .k { font-size: .72rem; color: var(--muted); }
 .net-summary b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }

@@ -9,14 +9,14 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261219160226';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261219160226';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261220155808';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261220155808';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
 const mkt = marketOfCode;
 // データの有効時間：東証・米国の取引時間外は、それ以外の銘柄（暗号資産・為替・先物など）を長めの間隔で更新する
-const ttlFor = (market, now = Date.now()) => (market !== 'JP' && market !== 'US' && !cfg.coreLive(now) ? Math.max(cfg.ttlMs, cfg.ttlOffMs) : cfg.ttlMs);
+const ttlFor = (market, now = Date.now()) => (market !== 'JP' && market !== 'US' && !cfg.coreLive(now) ? Math.max(cfg.ttlMs, cfg.ttlOffMs) : cfg.ttlMs) * paceFactor(now);
 // 取引が始まってすぐ（データが動き始めて10分以内）で、まだ今日の値が届いていない銘柄は、40秒たったら取り直す
 // （始まった直後に取ると、まだ前日の値のことがある。ふつうの間隔（2分〜）まで待たずに、今日の値を早く出す）
 const OPEN_RETRY_MS = 40e3;
@@ -276,14 +276,16 @@ let hostFlip = 0;
 // 1件の Yahoo API 呼び出しを、経路を切り替えながら成功するまで試みる
 /* ======================= 1日の通信回数の上限 =======================
    日本時間0時区切りで数える。上限に達したら、その日は保存済みのデータで表示を続ける。
-   ・ふだんの更新：1日300回まで（裏での取得は240回まで。表示に必要な通信のために60回は残す）
+   ・ふだんの更新：1日360回まで（裏での取得は290回まで。表示に必要な通信のために70回は残す）。
+     通信の計画は1日260回に収まるように立てるので、ふつうは100回ほど余る。
+     計画より速く使っているとき（その時刻までの目安を超えたとき）は、更新の間隔を自動で延ばす（paceFactor）
    ・10年分の取り込み（初回・分割併合の反映・定期の取り直し）：別枠で1日150回まで
      新規登録は1日100銘柄までなので、ふつうは足りる。足りない日は翌日に回す
      （定期の取り直しは直近分の継ぎ足しで代用し、データの無い銘柄は自動切替で飛ばす）。
    通信の速さは、1分に12回・裏では4回・同時2本まで。一度にたくさん通信しないことで、
    中継サーバー・Yahoo から回数制限（ban）を受けないようにする。 */
-export const DAILY_CAP = 300;
-const WARM_CAP = 240;
+export const DAILY_CAP = 360;
+const WARM_CAP = 290;
 export const INIT_CAP = 150;
 // 1日の上限に達した日でも、後場の始まりと引け後に株価を最低限更新するための別枠（20銘柄で1回。999銘柄×2回で100回）
 const EMERG_CAP = 120;
@@ -325,7 +327,25 @@ export function budgetStatus() {
   const b = budgetToday();
   return { used: b.n, cap: DAILY_CAP, over: b.n >= DAILY_CAP, init: b.i, initCap: INIT_CAP, initOver: b.i >= INIT_CAP };
 }
-const overError = () => Object.assign(new Error(`本日の通信上限（${DAILY_CAP}回）に達しました`), { budget: true });
+// どの上限に達したかで文を変える（10年分の取り込み・裏での取得の上限は、表示中の銘柄の更新は続くので目立たせない）
+const overError = (prio = PRIO.show, initial = false) => {
+  const b = budgetToday();
+  if (initial) return Object.assign(new Error(`今日の10年分の取り込み（${INIT_CAP}銘柄）は終わりました。続きは明日取り込みます`), { budget: true, quiet: true });
+  if (b.n < DAILY_CAP) return Object.assign(new Error(`裏での取得は今日の分（${WARM_CAP}回）を使い切りました。表示中の銘柄は更新を続けます`), { budget: true, quiet: true });
+  return Object.assign(new Error(`本日の通信上限（${DAILY_CAP}回）に達しました`), { budget: true });
+};
+/* 使う速さの目安：その時刻までに使ってよい回数（0時に60回、そこから24時に上限まで一定の割合で増える）。
+   これを超えて使っているときは、更新の間隔をその割合だけ延ばす（最大4倍）。ふつうの使い方では超えない
+   （平日でも、米国の夜の取引と東証の取引を合わせて、目安の8割ほど）。30秒ごとに計算し直す */
+let paceMemo = { at: 0, f: 1 };
+export function paceFactor(now = Date.now()) {
+  if (now - paceMemo.at < 30e3) return paceMemo.f;
+  const b = budgetToday();
+  const frac = ((now + 9 * 3600e3) % 86400e3) / 86400e3;
+  const allow = 60 + (DAILY_CAP - 60) * frac;
+  paceMemo = { at: now, f: b.n > allow ? Math.min(4, b.n / allow) : 1 };
+  return paceMemo.f;
+}
 
 /* ======================= 通信の記録（画面の「通信状況」で表示） ======================= */
 const LOG_MAX = 80;
@@ -337,15 +357,26 @@ try { netDay = JSON.parse(localStorage.getItem(NET_DAY_KEY)) || netDay; } catch 
 let lastNetAt = 0;
 export const onNetLog = (fn) => netListeners.add(fn);
 export const netLog = () => netLogList;
+// 通信の記録は、読み込み直し（12時間ごとの整備・版の更新）のあとも見られるように、直近40件を保存しておく
+const NET_LOG_KEY = 'tm.netlog.v1';
+try { for (const x of JSON.parse(localStorage.getItem(NET_LOG_KEY)) || []) if (x && x.t) netLogList.push(x); } catch { /* ignore */ }
 function record(ev) {
-  try { netDay = JSON.parse(localStorage.getItem(NET_DAY_KEY)) || netDay; } catch { /* ignore */ }
-  const today = dayKey(Date.now());
-  if (netDay.d !== today) netDay = { d: today, n: 0 };
-  netDay.n++;
-  try { localStorage.setItem(NET_DAY_KEY, JSON.stringify(netDay)); } catch { /* ignore */ }
+  if (ev.code !== '—') { // 知らせ（「通信を控えます」など）は通信に数えない
+    try { netDay = JSON.parse(localStorage.getItem(NET_DAY_KEY)) || netDay; } catch { /* ignore */ }
+    const today = dayKey(Date.now());
+    if (netDay.d !== today) netDay = { d: today, n: 0 };
+    netDay.n++;
+    // 今日の内訳（何のための通信か・失敗した回数）。上限に近づいた原因を、通信状況の画面で確かめられるように
+    const by = netDay.by || (netDay.by = {});
+    const k = (ev.what || 'その他').replace(/「.*」|（.*）/g, '') || 'その他'; // 「銘柄検索」「日足の更新」などにまとめる
+    by[k] = (by[k] || 0) + 1;
+    if (!ev.ok) netDay.ng = (netDay.ng || 0) + 1;
+    try { localStorage.setItem(NET_DAY_KEY, JSON.stringify(netDay)); } catch { /* ignore */ }
+  }
   lastNetAt = ev.t;
   netLogList.unshift(ev);
   if (netLogList.length > LOG_MAX) netLogList.pop();
+  try { localStorage.setItem(NET_LOG_KEY, JSON.stringify(netLogList.slice(0, 40))); } catch { /* ignore */ }
   netListeners.forEach((f) => { try { f(ev); } catch { /* ignore */ } });
 }
 export function netStats() {
@@ -355,6 +386,8 @@ export function netStats() {
     lastMin: starts.filter((t) => now - t < 60e3).length,
     perMin: PER_MIN,
     today: netDay.d === today ? netDay.n : 0,
+    by: netDay.d === today ? netDay.by || {} : {}, failed: netDay.d === today ? netDay.ng || 0 : 0,
+    pace: paceFactor(now),
     active, queued: queue.length, lastAt: lastNetAt,
     pausedUntil: hold > now ? hold : 0,
   };
@@ -387,7 +420,7 @@ function fetchYahoo(path, ctx = {}, check = (j) => j && j.chart) {
     const launch = () => {
       if (done || idx >= order.length) return;
       if (!useBudget(ctx.prio, !!ctx.initial, !!ctx.emergency)) {
-        if (pending === 0) { finish(); reject(overError()); }
+        if (pending === 0) { finish(); reject(overError(ctx.prio, !!ctx.initial)); }
         return;
       }
       tries++;
@@ -482,7 +515,7 @@ function pump() {
     // 上限に達したら、取りやめる（「最低限の更新」は別枠なので通す）
     const bs = budgetStatus();
     if (bs.over && bs.initOver) {
-      for (let i = queue.length - 1; i >= 0; i--) if (!queue[i].em) queue.splice(i, 1)[0].reject(overError());
+      for (let i = queue.length - 1; i >= 0; i--) if (!queue[i].em) queue.splice(i, 1)[0].reject(overError(PRIO.show));
       if (!queue.length) return;
     }
   }

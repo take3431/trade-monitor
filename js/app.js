@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261219160226';
-import * as D from './data.js?v=20261219160226';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261219160226';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261219160226';
-import { Rotator } from './ticker.js?v=20261219160226';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261219160226';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261219160226';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261219160226';
+import * as M from './market.js?v=20261220155808';
+import * as D from './data.js?v=20261220155808';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261220155808';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261220155808';
+import { Rotator } from './ticker.js?v=20261220155808';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261220155808';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261220155808';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261220155808';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -240,7 +240,7 @@ function applyLook() {
   document.querySelector('meta[name=theme-color]').content = settings.theme === 'dark' ? '#0d1117' : '#f4f6f9';
   $('demoBadge').hidden = !DEMO;
 }
-// 表示対象がこの数を超えたら、当日の始値を近似にして通信回数を抑える（1日300回の上限に収めるため）
+// 表示対象がこの数を超えたら、当日の始値を近似にして通信回数を抑える（1日の上限に収めるため）
 const EXACT_OPEN_MAX = 50; // 1銘柄ずつ始値を取ると、それだけで1日の通信が銘柄数ぶん増えるため
 
 /* ---------------- データ取得の計画（通信量を1日約3.5MB以内に収める） ----------------
@@ -263,7 +263,7 @@ const TIERS = [ // [銘柄数まで, 更新間隔（分）, 始値の取り方�
 const OPEN_KB = { exact: 2.4, '1m': 6.6, '5m': 2.4, '15m': 1.7, prev: 0 };
 const FULL_DAYS = 730;   // 10年分の定期の取り直し（約2年ごと。始値の補正は約1か月ごとに別に行う）
 const INTRADAY_KB = 20.3; // 5分足（5日分）1回
-const REQ_LIMIT = 260;    // 1日300回の上限に、検索・再試行の分の余裕を残す
+const REQ_LIMIT = 260;    // 1日360回の上限に、検索・再試行・読み上げなどの分の余裕（約100回）を残す
 const uses5m = () => settings.leftTf === '5m' || settings.rightTf === '5m';
 /* 銘柄の種類ごとの「データが動く時間」（1日あたりの分）
    core：東証（330分）・米国（390分）。両方あれば 720分（時間帯は重ならない）
@@ -2720,13 +2720,17 @@ function renderNet() {
     <div><span class="k">今日の通信</span><b>${bs.used}</b><span class="u">/ ${bs.cap}回</span></div>
     <div><span class="k">最終通信</span><b>${ns.lastAt ? M.fmtStamp(ns.lastAt, now) : '—'}</b></div>
     <div><span class="k">状態</span><b>${ns.active ? '通信中' : ns.pausedUntil ? '一時停止中' : '待機中'}</b></div>`;
+  // 今日の内訳（何のための通信が多いか）と、使い方が速いときに更新の間隔を延ばしていること
+  const by = Object.entries(ns.by).sort((x, y) => y[1] - x[1]);
+  $('netBreak').textContent = (by.length ? `今日の内訳：${by.map(([k, n]) => `${k} ${n}`).join('・')}${ns.failed ? `（うち失敗 ${ns.failed}）` : ''}` : '')
+    + (ns.pace > 1 ? `　今日は通信の使い方が速いため、更新の間隔を約${Math.round(ns.pace * 10) / 10}倍に延ばしています` : '');
   const log = D.netLog();
   $('netLogBody').innerHTML = log.length ? log.slice(0, 30).map((x) => `
     <tr class="${x.ok ? '' : 'ng'}">
       <td class="num">${M.fmtClock(x.t)}</td>
       <td>${esc(x.code)}</td>
       <td>${x.ok ? '成功' : '<span class="err">失敗</span>'}</td>
-    </tr>`).join('') : '<tr><td colspan="3" class="muted">この画面を開いてからの通信はまだありません</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="3" class="muted">最近の通信はまだありません</td></tr>';
 }
 function openNet() { netDlg.showModal(); refreshUsage(true); renderNet(); }
 $('status').addEventListener('click', openNet);
