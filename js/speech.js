@@ -173,9 +173,14 @@ export function usSentences({ dow = null, sp = null, nas = null } = {}) {
   const body = out.filter(Boolean);
   return body.length ? ['米国市場の終値をお知らせします。', ...body] : [];
 }
-/* 個別株1銘柄の文。us：米ドルで読む ／ now：取引中 */
-export function stockSentences(name, q, { us = false, now = false } = {}) {
+/* 1銘柄の文。unit：voice.js の voicePlanStock と同じ（'yen'・'usd'・'usdInt'・'yenPct'・'pct'） ／ now：取引中 */
+export function stockSentences(name, q, { unit = 'yen', now = false } = {}) {
   if (!q || q.price == null) return [];
-  const money = us ? (v) => usd(v) : yen;
+  const verb = (v) => (now ? (v > 0 ? '上がっています' : '下がっています') : moved(v));
+  const pctLine = () => (q.pct == null ? '' : Math.abs(q.pct) < 0.005 ? (now ? '前日と変わらずです。' : '前日と変わりませんでした。') : `${pctText(q.pct)}${verb(q.pct)}。`);
+  if (unit === 'pct') return [`${name}は、${pctLine()}`];
+  if (unit === 'usd' && Math.abs(q.price) < 0.005) return [`${name}は、${pctLine()}`];
+  const money = unit === 'usd' ? usd : unit === 'usdInt' ? (v) => usd(v, true) : yen;
+  if (unit === 'yenPct') return [`${name}は、${money(q.price)}。`, pctLine()].filter(Boolean);
   return [`${name}は、${money(q.price)}。`, moveText(q, money, now)].filter(Boolean);
 }

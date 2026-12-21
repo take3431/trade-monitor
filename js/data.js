@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261221180152';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261221180152';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261221200051';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261221200051';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -735,6 +735,8 @@ export async function wipeAll() {
 navigator.storage?.persist?.().catch(() => {});
 
 /* ======================= Yahoo 応答の整形 ======================= */
+// 数値でない値（中継サーバーの不具合など）は空として扱う
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 function parseChart(json) {
   const r = json?.chart?.result?.[0];
   if (!r) {
@@ -748,16 +750,17 @@ function parseChart(json) {
   const m = r.meta || {};
   const bars = [];
   for (let i = 0; i < ts.length; i++) {
-    const o = q.open?.[i], h = q.high?.[i], l = q.low?.[i];
-    let c = q.close?.[i];
+    const o = num(q.open?.[i]), h = num(q.high?.[i]), l = num(q.low?.[i]);
+    let c = num(q.close?.[i]);
+    if (num(ts[i]) == null) continue;
     // Yahoo は最新の足（取引中・引け直後）の終値だけ空のことがある。始値・高値・安値があり、
     // 現在値の時刻がその足の中なら、現在値を終値として使う（今日のローソク足が抜けないように）
-    if (c == null && i === ts.length - 1 && o != null && m.regularMarketPrice != null && (m.regularMarketTime || 0) >= ts[i]) c = m.regularMarketPrice;
+    if (c == null && i === ts.length - 1 && o != null && num(m.regularMarketPrice) != null && (m.regularMarketTime || 0) >= ts[i]) c = m.regularMarketPrice;
     if (o == null || h == null || l == null || c == null) continue;
-    bars.push([ts[i], o, Math.max(h, c), Math.min(l, c), c, q.volume?.[i] || 0]);
+    bars.push([ts[i], o, Math.max(h, c), Math.min(l, c), c, num(q.volume?.[i]) || 0]);
   }
   bars.sort((a, b) => a[0] - b[0]);
-  return { bars, meta: { price: m.regularMarketPrice ?? null, time: m.regularMarketTime ?? null, name: m.shortName || m.longName || '' } };
+  return { bars, meta: { price: num(m.regularMarketPrice), time: num(m.regularMarketTime), name: String(m.shortName || m.longName || '') } };
 }
 
 /* Yahoo のデータの誤りを直す：株式分割の直後などに、数日分だけ値の桁がずれていることがある
@@ -1120,7 +1123,7 @@ function mergeSpark(base, x, approxOpen, code, prevOpen = false) {
   const closes = x.indicators?.quote?.[0]?.close || [];
   // 当日より前の終値（確定済み）を保存済みの値と比べて、分割・併合を検知
   if (splitDetected(bars, ts.slice(0, -1).map((t, i) => [t, closes[i]])) && takeSplitRefetch(code)) return { need: 'split' };
-  const price = m.regularMarketPrice ?? closes[closes.length - 1];
+  const price = num(m.regularMarketPrice) ?? num(closes[closes.length - 1]);
   if (price == null) return { need: 'gap' };
   let open;
   let approx = false;
@@ -1128,9 +1131,9 @@ function mergeSpark(base, x, approxOpen, code, prevOpen = false) {
   else if (approxOpen) { open = cfg.openMode === 'prev' ? last[4] : openCache.get(`${x.meta.symbol}|${today}`); approx = true; }
   if (open == null && prevOpen) { open = last[4]; approx = true; }
   if (open == null) return { need: 'open' };
-  const high = Math.max(m.regularMarketDayHigh ?? price, open, price);
-  const low = Math.min(m.regularMarketDayLow ?? price, open, price);
-  const bar = [lastDay === today ? last[0] : lastT, open, high, low, price, m.regularMarketVolume ?? (lastDay === today ? last[5] : 0)];
+  const high = Math.max(num(m.regularMarketDayHigh) ?? price, open, price);
+  const low = Math.min(num(m.regularMarketDayLow) ?? price, open, price);
+  const bar = [lastDay === today ? last[0] : lastT, open, high, low, price, num(m.regularMarketVolume) ?? (lastDay === today ? last[5] : 0)];
   let prevBars = bars;
   if (lastDay !== today && ts.length >= 2 && dayKey(ts[ts.length - 2] * 1000) === lastDay && closes[closes.length - 2] != null) {
     // 前日の足が場中の値のまま保存されていることがあるので、確定した終値で直す（前日比がずれないように）

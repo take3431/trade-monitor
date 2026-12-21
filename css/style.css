@@ -849,3 +849,14 @@ body:not(.in-settings) .topbar .brand { display: none; }
 .bd-unit { min-width: 3em; text-align: center; } /* 「枚ごと」「秒間」の幅をそろえて、上下の −・＋ を縦に並べる */
 .bd-opts .vm-favs { margin: .3rem 0; }
 .bd-opts .off { opacity: .45; }
+/* 狭い画面（iPhone SE など）・文字サイズ「大」：−・＋の操作部が入らないときは次の行の右端に回す */
+.bd-opts .row { flex-wrap: wrap; row-gap: .3rem; }
+.bd-opts .bd-every { margin-left: auto; }
+/* 幅360px以下（iPhone SE など）：一覧の上のボタンの文字を少し小さくして、文字サイズ「大」でも1行に収める */
+@media (max-width: 360px) {
+  .list-actions .btn { font-size: .72rem; padding: .25rem .15rem; }
+  .panel .row { font-size: .8rem; gap: .45rem; }
+  #transferSection .row { flex-wrap: wrap; }
+  #transferSection .btn { white-space: nowrap; }
+  #btnSpkPick { font-size: .75rem; padding: 0 .5rem; min-width: 0; }
+}

@@ -35,6 +35,7 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
   q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで。「.」は「_」）
                                                                      例：q0_62 =「れいてんろくにーパーセント」
 """
+import json
 import multiprocessing
 import pathlib
 import subprocess
@@ -76,7 +77,7 @@ PHRASES = {
     'us_sp': 'エスアンドピーゴヒャクは、',
     'us_nasdaq': 'ナスダックは、',
     # 個別株
-    'st_intro': '個別株の株価をお知らせします。',
+    'st_intro': '登録銘柄の値動きをお知らせします。',
 }
 
 
@@ -162,35 +163,64 @@ EN_WORDS = {
 }
 
 
+# 英字の読み（tools/name-words.json：単語・社名 → カタカナ）。ここに無い英字は略語として1文字ずつ読む（ETF・NTT・KDDI など）
+WORDS = {**json.loads((ROOT / 'tools/name-words.json').read_text()), **EN_WORDS}
+# 漢字の社名で、VOICEVOX が読み違える銘柄の読み（tools/name-fixes.json：銘柄コード → 読み）
+FIXES = json.loads((ROOT / 'tools/name-fixes.json').read_text())
+# 記号・数字を含む決まった書き方（先に置き換える）
+SPECIAL = [('No.1', 'ナンバーワン'), ('1st', 'ファースト'), ('C3.ai', 'シースリーエーアイ'), ('e.l.f.', 'エルフ'), ('e.l.f', 'エルフ'),
+           ('jig.jp', 'ジグジェイピー'), ('Laboro.AI', 'ラボロエーアイ'), ('S&P', 'エスアンドピー'), ('M&A', 'エムアンドエー'), ('AT&T', 'エーティーアンドティー')]
+
+
 def kana_words(t):
     import re
-    return re.sub(r'[A-Za-z][A-Za-z&]*', lambda m: EN_WORDS.get(m.group(0), m.group(0)), t).replace('&', 'アンド')
+    for a, b in SPECIAL:
+        t = t.replace(a, b)
+    t = re.sub(r'\b(?:[A-Za-z]\.){1,3}[A-Za-z]?\.?', lambda m: m.group(0).replace('.', ''), t)  # J.P. → JP（1文字ずつ）
+
+    def word(m):
+        w = m.group(0)
+        if w in WORDS:
+            return WORDS[w]
+        if w.upper() in WORDS and len(w) > 3:
+            return WORDS[w.upper()]
+        return w
+    t = re.sub(r"[A-Za-z][A-Za-z'’]*", word, t).replace('&', 'アンド')
+    return re.sub(r'(?<=[ァ-ヶー])\.(?=[^0-9]|$)', '', t)
 
 
-def spoken_name(name, kana=''):
-    """読み上げる銘柄名：かっこ書き（「（ADR）」など）を除き、英字を含む名前は、読み（カタカナ）が英字を含まなければそちらを読む"""
+def spoken_name(name, kana='', code=''):
+    """読み上げる銘柄名：読み違える銘柄は FIXES の読み。かっこ書き（「（ADR）」など）を除き、英字は WORDS で読みに直す。
+    英字を含む名前は、読み（カタカナ）が英字を含まなければそちらを読む"""
     import re
+    import unicodedata
+    if code in FIXES:
+        return FIXES[code]
     strip = lambda t: re.sub(r'[（(][^）)]*[）)]', '', t).strip()
     n = strip(name)
     k = strip(kana.split('|')[0]) if kana else ''
     if re.search('[A-Za-zＡ-Ｚａ-ｚ]', n) and k and not re.search('[A-Za-zＡ-Ｚａ-ｚ]', k):
         return k
-    import unicodedata
     return kana_words(unicodedata.normalize('NFKC', n))
 
 
 def names():
-    import json
     import re
     out = {}
     jp = json.loads((ROOT / 'data/jp-stocks.json').read_text())['list']
     for code, v in jp.items():
-        t = spoken_name(v[0], v[2] if len(v) > 2 else '')
+        t = spoken_name(v[0], v[2] if len(v) > 2 else '', code)
         if t:
             out[name_key(code)] = (t + 'は、', 'all', None, NAME_BITRATE)
     us = (ROOT / 'js/us-names.js').read_text()
     for code, ja in re.findall(r"""^\s+['"]?([A-Z][A-Z0-9.-]*)['"]?: \[['"]([^'"]+)['"]""", us, re.M):
-        t = spoken_name(ja)
+        t = spoken_name(ja, '', code)
+        if t:
+            out[name_key(code)] = (t + 'は、', 'all', None, NAME_BITRATE)
+    # 指数・先物・為替・暗号資産（js/names.js の INDICES）
+    idx = (ROOT / 'js/names.js').read_text()
+    for code, ja in re.findall(r"""^  '([^']+)': \['([^']+)'""", idx, re.M):
+        t = spoken_name(ja, '', code)
         if t:
             out[name_key(code)] = (t + 'は、', 'all', None, NAME_BITRATE)
     return out

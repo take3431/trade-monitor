@@ -8,7 +8,7 @@
    声：VOICEVOX:No.7（アナウンス）。通信：部品はこのサイトのファイル（1回の読み上げで10個ほど、各5〜10KB）。株価の通信は増えない。一度読んだ部品は覚えておく */
 
 // 部品の版。部品を作り直したときだけ上げる（アプリの更新のたびに部品を読み直さず、ブラウザの保存分を使う）
-const CLIP_VER = '4';
+const CLIP_VER = '5';
 const SR = 24000;            // 部品・再生の標本化周波数（tools/gen-voice.py の SR と同じ）
 const GAP = { s: 0.06, m: 0.2, l: 0.45 }; // 句の間・読点・句点の間（秒）。部品どうしは、間を指定しなければ0.02秒でつなぐ
 
@@ -77,6 +77,7 @@ export function voicePlan(which, { n225 = null, topix = null } = {}) {
 function dollarTokens(v, int = false) {
   v = Math.abs(v);
   if (int) v = Math.round(v);
+  else if (v > 0 && v < 0.005) return null; // 1セント未満（一部の暗号資産）は読まない
   if (v < 99.95 && !int) {
     let s = v < 10 ? v.toFixed(2) : v.toFixed(1);
     if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
@@ -129,15 +130,27 @@ export function voicePlanUS({ dow = null, sp = null, nas = null } = {}) {
 
 /* 個別株：銘柄名の部品のファイル名（tools/gen-voice.py の name_key と同じ決まり） */
 export const nameClip = (code) => 'n_' + [...code].map((c) => (/[A-Za-z0-9-]/.test(c) ? c : `_${c.charCodeAt(0).toString(16).padStart(2, '0')}`)).join('');
-/* 個別株1銘柄の部品の並び。q：{ price, chg, pct } ／ us：米ドルで読むか ／ now：取引中（「上がっています」と読む）
+/* 1銘柄の部品の並び。q：{ price, chg, pct } ／ now：取引中（「上がっています」と読む）
+   unit：値の読み方。'yen'（円）・'usd'（ドル。100ドル未満は小数）・'usdInt'（ドル。整数）・
+         'yenPct'（値は円・前日比は率だけ。為替）・'pct'（前日比率だけ。指数・先物など）
    例：「トヨタ自動車は、さんぜんよんひゃくえん。前日比マイナス、じゅうにえん、れいてんさんごパーセント下がりました。」
-   読めない値（大きすぎる など）なら null */
-export function voicePlanStock(code, q, { us = false, now = false } = {}) {
+       「ソックス指数は、いってんにパーセント上がりました。」
+   値が読めない（大きすぎる・小さすぎる）ときは前日比率だけ。それも読めなければ null */
+export function voicePlanStock(code, q, { unit = 'yen', now = false } = {}) {
   if (!q || q.price == null) return null;
-  const money = us ? dollarTokens : yenTokens;
-  const price = money(q.price);
+  const up = (v) => (v > 0 ? (now ? 'p_up_now' : 'p_up_past') : (now ? 'p_down_now' : 'p_down_past'));
+  const pctOnly = (head) => {
+    if (q.pct == null) return head.length ? [nameClip(code), GAP.s, ...head] : null;
+    if (Math.abs(q.pct) < 0.005) return [nameClip(code), GAP.s, ...head, now ? 'p_same_now' : 'p_same_past', GAP.l];
+    const p = pctToken(q.pct);
+    return p ? [nameClip(code), GAP.s, ...head, p, up(q.pct), GAP.l] : null;
+  };
+  const money = unit === 'usd' ? dollarTokens : unit === 'usdInt' ? (v) => dollarTokens(v, true) : unit === 'pct' ? null : yenTokens;
+  const price = money && money(q.price);
+  if (unit === 'pct' || !price) return pctOnly([]);
+  if (unit === 'yenPct') return pctOnly([...price, GAP.l]);
   const mv = movePlan(q, money, now);
-  if (!price || !mv) return null;
+  if (!mv) return pctOnly([...price, GAP.l]);
   return [nameClip(code), GAP.s, ...price, GAP.l, ...mv, GAP.l];
 }
 export const STOCK_INTRO = ['p_st_intro', GAP.l];

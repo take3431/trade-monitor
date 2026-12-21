@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261221180152';
-import * as D from './data.js?v=20261221180152';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261221180152';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261221180152';
-import { Rotator } from './ticker.js?v=20261221180152';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261221180152';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261221180152';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261221180152';
+import * as M from './market.js?v=20261221200051';
+import * as D from './data.js?v=20261221200051';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261221200051';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261221200051';
+import { Rotator } from './ticker.js?v=20261221200051';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261221200051';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261221200051';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261221200051';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -1048,7 +1048,7 @@ async function announceStocks(codes, { test = false } = {}) {
   const items = [];
   for (const c of codes) {
     const q = await D.peekQuote(c);
-    if (q?.price != null) items.push({ code: c, q, us: isUS(c), live: M.dataLive(now, marketOf(c)) });
+    if (q?.price != null) items.push({ code: c, q, unit: spkUnit(c), live: M.dataLive(now, marketOf(c)) });
   }
   if (!items.length) { if (test) toast('読み上げる銘柄の株価がまだありません'); return false; }
   const onScreen = () => !st.settingsOpen && !document.hidden && enabledCount() > 0;
@@ -1064,8 +1064,8 @@ async function announceStocks(codes, { test = false } = {}) {
       // 画面がその銘柄に切り替わってから読む（保存領域の読み込みが遅いときも、1.5秒で先に進む）
       if (onScreen()) await Promise.race([show(it.code, { peek: true }), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
       const name = list.find((x) => x.code === it.code)?.name || it.code;
-      const plan = voicePlanStock(it.code, it.q, { us: it.us, now: it.live });
-      const lines = [...(i ? [] : ['個別株の株価をお知らせします。']), ...stockSentences(name, it.q, { us: it.us, now: it.live })];
+      const plan = voicePlanStock(it.code, it.q, { unit: it.unit, now: it.live });
+      const lines = [...(i ? [] : ['登録銘柄の値動きをお知らせします。']), ...stockSentences(name, it.q, { unit: it.unit, now: it.live })];
       const ok = await sayPlan(plan && (i ? plan : [...STOCK_INTRO, ...plan]), lines, { chime: i === 0 });
       if (!ok || (alarmPlaying() && alarmKind() === 'alert')) break; // 止めた・株価アラートが鳴った
     }
@@ -1930,8 +1930,21 @@ $('btnVoiceTestUS').addEventListener('click', async () => {
 $('selAlertSec').addEventListener('change', (e) => { settings.alertSec = Number(e.target.value) || DEFAULTS.alertSec; save(KEY.settings, settings); });
 
 /* ---------------- 個別株の読み上げの設定（アラート設定の画面。変えたらすぐ保存） ---------------- */
-// 読み上げられる銘柄：日本株・米国株（ETF を含む）。指数・為替・先物などは除く
-function spkAllowed(code) { return !isIndex(code) && (JP_RE.test(code) || US_RE.test(code)); }
+// 読み上げられる銘柄：一覧のすべて（日本株・米国株・指数・先物・為替・暗号資産）
+function spkAllowed(code) { return isIndex(code) || JP_RE.test(code) || US_RE.test(code); }
+// 値の読み方（voice.js の voicePlanStock の unit）。円・ドルで言うのが自然なものだけ値を読み、ほかは前日比率だけ
+const SPK_YEN = new Set(['^N225', '^N500', 'NIY=F', 'NKD=F']);
+const SPK_USD = new Set(['GC=F', 'SI=F', 'PL=F', 'PA=F', 'CL=F', 'BZ=F', 'HG=F']);
+function spkUnit(code) {
+  if (!isIndex(code)) return isUS(code) ? 'usd' : 'yen';
+  if (SPK_YEN.has(code)) return 'yen';
+  if (code === '^DJI' || code === 'YM=F') return 'usdInt';
+  if (SPK_USD.has(code)) return 'usd';
+  const cat = categoryOf(code);
+  if (cat === 'crypto') return code.endsWith('-JPY') ? 'yen' : 'usd';
+  if (cat === 'fx') return code.endsWith('JPY=X') ? 'yenPct' : 'pct';
+  return 'pct';
+}
 function spkSave() { save(KEY.settings, settings); }
 function spkCountText() { $('spkCount').textContent = String(spkCodes().length); }
 function fillSpk() {
