@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261220155808';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261220155808';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261221160958';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261221160958';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -334,16 +334,17 @@ const overError = (prio = PRIO.show, initial = false) => {
   if (b.n < DAILY_CAP) return Object.assign(new Error(`裏での取得は今日の分（${WARM_CAP}回）を使い切りました。表示中の銘柄は更新を続けます`), { budget: true, quiet: true });
   return Object.assign(new Error(`本日の通信上限（${DAILY_CAP}回）に達しました`), { budget: true });
 };
-/* 使う速さの目安：その時刻までに使ってよい回数（0時に60回、そこから24時に上限まで一定の割合で増える）。
-   これを超えて使っているときは、更新の間隔をその割合だけ延ばす（最大4倍）。ふつうの使い方では超えない
-   （平日でも、米国の夜の取引と東証の取引を合わせて、目安の8割ほど）。30秒ごとに計算し直す */
+/* 使う速さの目安：その時刻までに使ってよい回数（0時に40回、そこから24時に「上限−60回」まで一定の割合で増える）。
+   これを超えて使っているときは、更新の間隔をその割合だけ延ばす（最大6倍）。24時間動かしても上限の手前で収まり、
+   最後の60回は手での操作・読み上げの分として残る。ふつうの使い方ではほとんど超えない。30秒ごとに計算し直す */
+const PACE_END = DAILY_CAP - 60;
 let paceMemo = { at: 0, f: 1 };
 export function paceFactor(now = Date.now()) {
   if (now - paceMemo.at < 30e3) return paceMemo.f;
   const b = budgetToday();
   const frac = ((now + 9 * 3600e3) % 86400e3) / 86400e3;
-  const allow = 60 + (DAILY_CAP - 60) * frac;
-  paceMemo = { at: now, f: b.n > allow ? Math.min(4, b.n / allow) : 1 };
+  const allow = 40 + (PACE_END - 40) * frac;
+  paceMemo = { at: now, f: b.n > allow ? Math.min(6, b.n / allow) : 1 };
   return paceMemo.f;
 }
 
@@ -480,9 +481,9 @@ function fetchYahoo(path, ctx = {}, check = (j) => j && j.chart) {
       })();
     };
     launch();
-    // 遅いときは次の経路も並行して試す。ただし表示中の銘柄だけ、かつ予備の経路が最近うまくいっている場合だけ
-    // （先読み・裏の取り込みは待てるので、同じデータを2回取らない）
-    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
+    // 遅いときは次の経路も並行して試す。ただし表示中の銘柄で、まだ何も表示できるデータが無いときだけ、かつ予備の経路が最近うまくいっている場合だけ
+    // （保存済みのデータを表示できている更新・先読み・裏の取り込みは待てるので、同じデータを2回取らない）
+    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && ctx.urgent && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
   });
 }
 
@@ -938,7 +939,7 @@ function refreshBase(code, prio) {
     const range = full ? '10y' : fix ? (now - base.approxSince < 28 * 86400e3 ? '1mo' : '3mo') : now - lastT < 4 * 86400e3 ? '5d' : '1mo';
     const why = !base?.bars?.length ? '日足10年分（初回）' : base.fullAt === 0 ? '日足10年分（分割・併合の反映）' : '日足10年分（定期の取り直し）';
     let parsed = parseChart(await fetchYahoo(`/v8/finance/chart/${enc(ySym(code))}?interval=1d&range=${range}&includeAdjustedClose=false`,
-      { code, prio, initial: full || fix, what: full ? why : fix ? '日足の補正（近似した始値を正確な値に）' : `日足の更新（直近${range === '5d' ? '5日' : '1か月'}）` }));
+      { code, prio, initial: full || fix, urgent: !base?.bars?.length, what: full ? why : fix ? '日足の補正（近似した始値を正確な値に）' : `日足の更新（直近${range === '5d' ? '5日' : '1か月'}）` }));
     // 継ぎ足し分に含まれる確定済みの過去の終値が、保存済みと食い違えば分割・併合 → 10年分を取り直す
     if (!full && splitDetected(base.bars, parsed.bars.slice(0, -1).map((b) => [b[0], b[4]])) && takeSplitRefetch(code)) {
       full = true;
@@ -946,14 +947,14 @@ function refreshBase(code, prio) {
         { code, prio, initial: true, what: '日足10年分（分割・併合を検知して取り直し）' }));
     }
     const daily = fixScaleGlitches(full ? dedupeDaily(parsed.bars) : mergeTail(base.bars, parsed.bars)).bars;
-    // 値が前回と同じ（取引が無かった等）なら、保存済みのデータは書き換えず取得時刻だけ更新する
     const lastOld = base?.bars?.[base.bars.length - 1];
     const lastNew = daily[daily.length - 1];
+    // 取引時間中に取っても当日の足が無い（まだ売買が無い）銘柄は、今日はまとめて取得で見張る（新しい足が出たら1銘柄ずつ取る）
+    if (lastNew && dataLive(now, mkt(code)) && now - lastNew[0] * 1000 >= 20 * 3600e3) openTried.set(code, dayKey(now));
+    // 値が前回と同じ（取引が無かった等）なら、保存済みのデータは書き換えず取得時刻だけ更新する
     // （補正のときは過去の足を直すので、最新の値が同じでも保存する）
     if (!full && !fix && lastOld && lastNew && base.bars.length && lastOld.join() === lastNew.join() && base.meta?.price === parsed.meta.price) {
-      const same = { ...base, fetchedAt: now, unchanged: true };
-      mem.set(keyOf(code, 'base'), same);
-      return same;
+      return saveUnchanged(code, base, now);
     }
     const v = { ...packBase(daily, base, full), meta: parsed.meta, fetchedAt: now, fullAt: full ? now : base.fullAt,
       approxSince: full || fix ? null : base?.approxSince ?? null };
@@ -969,11 +970,14 @@ function i5Today() {
   try { const v = JSON.parse(localStorage.getItem(I5_KEY)); if (v && v.d === d) return v; } catch { /* ignore */ }
   return { d, n: 0 };
 }
+// 今日まだ5分足を取れるか（1日の回数の上限に達していないか）
+export const intradayAvailable = () => cfg.demo || i5Today().n < cfg.cap5;
 function refreshIntraday(code, prio) {
   return once(keyOf(code, '5m'), () => schedule(prio, async () => {
     const now = Date.now();
     const bars = cfg.demo ? demoIntraday(code)
-      : parseChart(await fetchYahoo(`/v8/finance/chart/${enc(ySym(code))}?interval=5m&range=5d`, { code, prio, what: '5分足' })).bars;
+      : parseChart(await fetchYahoo(`/v8/finance/chart/${enc(ySym(code))}?interval=5m&range=5d`,
+        { code, prio, urgent: !(await getStored(code, '5m'))?.bars?.length, what: '5分足' })).bars;
     // 5分足の1日の回数は、取れたときだけ数える（失敗した分で上限に早く届かないように）
     if (!cfg.demo) { const c = i5Today(); c.n++; try { localStorage.setItem(I5_KEY, JSON.stringify(c)); } catch { /* ignore */ } }
     const v = { bars, meta: {}, fetchedAt: now };
@@ -1154,13 +1158,40 @@ async function fetchApproxOpens(codes, prio) {
 // codes をまとめて更新する。まとめて更新できなかった銘柄は Set で返す（呼び出し側が個別に取得）
 // loose：当日の始値が無くても、前日の終値で代用して更新してよい銘柄（上部ティッカー用。現在値・前日比が分かればよいので、
 //        始値のためだけに1銘柄ずつの通信をしない。代用した始値は約1か月後の補正で正確な値に直す）
-async function runBatch(codes, prio, loose = null) {
-  const now = Date.now();
+const sending = new Map(); // まとめて取得で、いま通信中の銘柄 -> その通信が終わる Promise
+async function runBatch(all, prio, loose = null) {
+  const built = Date.now();
+  let now = built, codes = all;
+  const waits = new Set();
+  let done;
+  const mine = new Promise((r) => { done = r; });
+  const json = await schedule(prio, async () => {
+    // 順番を待つ間に、ほかの通信（ティッカーのまとめて更新・次の銘柄の先読みなど）で取れた・取っている銘柄は外す
+    // （ほぼ同時に組まれた2つのまとめて取得で、同じ銘柄を続けて取らない）
+    codes = [];
+    for (const c of all) {
+      if (sending.has(c)) { waits.add(sending.get(c)); continue; }
+      if ((await getStored(c, 'base'))?.fetchedAt > built) continue;
+      codes.push(c);
+    }
+    if (!codes.length) return null;
+    for (const c of codes) sending.set(c, mine);
+    now = Date.now();
+    return fetchYahoo(`/v7/finance/spark?symbols=${codes.map((c) => enc(ySym(c))).join(',')}&range=5d&interval=1d`,
+      { code: codes.length === 1 ? codes[0] : `${codes.length}銘柄`, prio, what: 'まとめて更新' }, (j) => j && j.spark);
+  }).catch((e) => { for (const c of codes) if (sending.get(c) === mine) sending.delete(c); done(); throw e; });
+  try {
+    if (!json) return new Set();
+    return await mergeBatch(codes, json, prio, loose, now);
+  } finally {
+    for (const c of codes) if (sending.get(c) === mine) sending.delete(c);
+    done();
+    await Promise.all(waits);
+  }
+}
+async function mergeBatch(codes, json, prio, loose, now) {
   const bases = new Map();
   for (const c of codes) bases.set(c, await getStored(c, 'base'));
-  const json = await schedule(prio, () => fetchYahoo(
-    `/v7/finance/spark?symbols=${codes.map((c) => enc(ySym(c))).join(',')}&range=5d&interval=1d`,
-    { code: codes.length === 1 ? codes[0] : `${codes.length}銘柄`, prio, what: 'まとめて更新' }, (j) => j && j.spark));
   const results = sparkResults(json);
   const leftover = new Set();
   const needOpen = [];
@@ -1199,13 +1230,22 @@ async function runBatch(codes, prio, loose = null) {
   return leftover;
 }
 
+/* 値が前回と同じ（取引が無い・引けの後など）：中身はそのままで、取得した時刻だけを保存先にも書く。
+   以前はメモリの控え（60件）だけを直していたため、控えから追い出されたり読み込み直したりすると「引けの後に未取得」に戻り、
+   夜間・休日に同じ銘柄を何度も取り直して1日の上限に達していた */
+async function saveUnchanged(code, base, now) {
+  const k = keyOf(code, 'base');
+  const { unchanged, ...v } = { ...base, fetchedAt: now };
+  mem.set(k, { ...v, unchanged: true });
+  memAt.set(k, Date.now());
+  if (!cfg.demo && await idb('readwrite', (s) => s.put(v, k)) != null) idb('readwrite', (s) => s.put({ t: now, s: approxBytes(v) }, k), 'index');
+  return mem.get(k);
+}
+
 async function saveMerged(code, base, m, now) {
   const last = base.bars[base.bars.length - 1];
   const nl = m.daily[m.daily.length - 1];
-  if (last.join() === nl.join() && base.meta?.price === m.meta.price) {
-    mem.set(keyOf(code, 'base'), { ...base, fetchedAt: now, unchanged: true });
-    return;
-  }
+  if (last.join() === nl.join() && base.meta?.price === m.meta.price) { await saveUnchanged(code, base, now); return; }
   await putStored(code, 'base', { ...packBase(m.daily, base, false), meta: m.meta, fetchedAt: now, fullAt: base.fullAt,
     approxSince: base.approxSince || (m.approx ? now : null) });
 }
@@ -1252,6 +1292,11 @@ export async function emergencyRefresh(codes, since) {
 // code の更新を、この先表示される銘柄と一緒にまとめて行う（最大20銘柄）
 // 当日の足をすでに持っているか（最後の足が20時間以内に始まったもの＝直近の取引日の足）
 const hasTodayBar = (b) => Date.now() - b.bars[b.bars.length - 1][0] * 1000 < 20 * 3600e3;
+/* 正確モードで、当日の始値のために1銘柄ずつ取る必要があるか：その市場のデータが動いている間で、当日の足がまだ無く、
+   今日まだ1銘柄ずつ確かめていない銘柄だけ。時間外（夜間・休日）や、確かめた後（まだ売買が無い銘柄）は、まとめて取得で更新する
+   （まとめて取得で新しい日の足が見つかれば、そのとき1銘柄ずつ取る） */
+const openTried = new Map(); // code -> 当日の足が無いことを確かめた日
+const singleOpen = (c, b, now = Date.now()) => !cfg.approxOpen && dataLive(now, mkt(c)) && !hasTodayBar(b) && openTried.get(c) !== dayKey(now);
 
 // 上部ティッカーの銘柄のうち、更新の時期が来ているもの（時期の半分を過ぎたものも、次の通信をまとめるために一緒に）を
 // list に足す（最大20銘柄まで）。足した銘柄は tk にも入れる。due：時期が来ている銘柄があったか
@@ -1291,7 +1336,7 @@ export async function refreshTicker() {
       if (list.includes(c) || batchWaiters.has(c)) continue;
       const b = await getStored(c, 'base');
       if (!b?.bars?.length || needsFull(b, c) || isFresh(b.fetchedAt, ttlOf(c, b, now), now, mkt(c))) continue;
-      if (!cfg.approxOpen && !hasTodayBar(b)) continue;
+      if (singleOpen(c, b, now)) continue;
       list.push(c);
     }
     const p = runBatch(list, PRIO.prefetch, tk);
@@ -1319,7 +1364,7 @@ export async function refreshNow(codes, maxAgeMs = 30e3) {
     if (noDataToday(c) || gaveUpToday(c)) continue;
     if (batchWaiters.has(c)) { waits.push(batchWaiters.get(c).catch(() => {})); continue; }
     const b = await getStored(c, 'base');
-    if (!b?.bars?.length || needsFull(b, c) || (!cfg.approxOpen && !hasTodayBar(b) && dataLive(now, mkt(c)))) { single.push(c); continue; }
+    if (!b?.bars?.length || needsFull(b, c) || singleOpen(c, b, now)) { single.push(c); continue; }
     const fresh = dataLive(now, mkt(c)) ? now - b.fetchedAt < maxAgeMs : isFresh(b.fetchedAt, ttlFor(mkt(c), now), now, mkt(c));
     if (!fresh) list.push(c);
   }
@@ -1340,7 +1385,7 @@ async function refreshViaBatch(code, prio) {
   const own = await getStored(code, 'base');
   // 正確モードで当日の足が無い（その日初めての更新）なら、まとめて取得では始値が取れないので個別に取得
   if (needsFull(own, code)) return true;
-  if (!cfg.approxOpen && !hasTodayBar(own)) return true;
+  if (singleOpen(code, own, now)) return true;
   const list = [code];
   let pos = 0;
   for (const c of cfg.upcoming()) {
@@ -1351,9 +1396,10 @@ async function refreshViaBatch(code, prio) {
     if (pos > cfg.liveAhead && dataLive(now, mkt(c))) continue;
     if (list.includes(c) || batchWaiters.has(c)) continue;
     const b = await getStored(c, 'base');
-    if (!b?.bars?.length || isFresh(b.fetchedAt, ttlOf(c, b, now), now, mkt(c))) continue;
+    // 有効時間の半分を過ぎた銘柄も一緒に（表示するころには古くなっていることが多い。更新の時期がそろい、1〜2銘柄だけの通信が続かない）
+    if (!b?.bars?.length || isFresh(b.fetchedAt, ttlOf(c, b, now) / 2, now, mkt(c))) continue;
     if (needsFull(b, c)) continue; // 10年分の取り直しが必要な銘柄は、表示するときに個別に取得する
-    if (!cfg.approxOpen && !hasTodayBar(b)) continue; // その銘柄を表示するときに個別に取得する
+    if (singleOpen(c, b, now)) continue; // その銘柄を表示するときに個別に取得する
     list.push(c);
   }
   // 上部ティッカーの銘柄も、更新の時期が来ていれば同じ通信に入れる（ティッカーのためだけの通信を減らす）
@@ -1445,7 +1491,7 @@ export async function loadSet(code, tfs, { force = false, onEntry = null, prio =
     const cur = await getStored(code, kind);
     const fresh = maxAgeMs != null && dataLive(Date.now(), market)
       ? cur && Date.now() - cur.fetchedAt < maxAgeMs
-      : cur && isFresh(cur.fetchedAt, kind === '5m' ? Math.max(cfg.ttl5Ms, 5 * 60e3) : ttlOf(code, cur), Date.now(), market);
+      : cur && isFresh(cur.fetchedAt, kind === '5m' ? Math.max(cfg.ttl5Ms, 5 * 60e3) * paceFactor() : ttlOf(code, cur), Date.now(), market);
     if (!force && fresh) continue;
     // 5分足は1日の上限を超えたら取りに行かない（保存済みの5分足があればそれで表示）
     if (kind === '5m' && !force && !cfg.demo && i5Today().n >= cfg.cap5) continue;

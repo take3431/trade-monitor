@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261220155808';
-import * as D from './data.js?v=20261220155808';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261220155808';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261220155808';
-import { Rotator } from './ticker.js?v=20261220155808';
-import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261220155808';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261220155808';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261220155808';
+import * as M from './market.js?v=20261221160958';
+import * as D from './data.js?v=20261221160958';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261221160958';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261221160958';
+import { Rotator } from './ticker.js?v=20261221160958';
+import { voicePlan, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261221160958';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, speechErrorText } from './speech.js?v=20261221160958';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261221160958';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -975,14 +975,21 @@ async function warmTick(now) {
     // 未取得の銘柄を探す。保存データのキーの一覧だけを見る（株価データ本体は読まない。999銘柄でも軽い）
     const kinds = [...new Set(tfs.map((tf) => (tf === '5m' ? '5m' : 'base')))];
     const keys = await D.storedKeys();
-    let target = null;
+    // 5分足は、今日の回数の上限に達していたら取りに行かない（取れないのに同じ銘柄を選び続け、日足だけ取り直すのを防ぐ）
+    const can5 = D.intradayAvailable();
+    let target = null, want = tfs;
     for (const code of en) {
-      if (kinds.every((k) => keys.has(`${code}|${k}`))) haveData.add(code);
-      else { target = code; break; }
+      const miss = kinds.filter((k) => !keys.has(`${code}|${k}`));
+      if (!miss.length) { haveData.add(code); continue; }
+      if (!miss.includes('base') && !can5) continue;
+      target = code;
+      // 日足はあって5分足だけ無いときは、5分足だけを取る（日足の最新化は表示のときに行う）
+      if (!miss.includes('base')) want = tfs.filter((tf) => tf === '5m');
+      break;
     }
     // 最新化は「切替30秒前の事前取得」が行うので、裏では未取得の銘柄だけを取りに行く
     if (!target) return;
-    const r = await D.loadSet(target, tfs, { prio: D.PRIO.warm, maxAgeMs: WARM_MAX_AGE });
+    const r = await D.loadSet(target, want, { prio: D.PRIO.warm, maxAgeMs: WARM_MAX_AGE });
     if (r.fetched && !r.error) haveData.add(target);
     if (r.fetched && !r.error && st.lastError && target === st.code) st.lastError = null;
   } catch { /* 次回再試行 */ } finally {
