@@ -70,6 +70,13 @@ PHRASES = {
     'same_past': '前日と変わりませんでした。',
     'same_now': '前日と変わらずです。',
     'topix': 'トピックスは、',
+    # 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
+    'us_intro': '米国市場の終値をお知らせします。',
+    'us_dow': 'ニューヨークダウは、',
+    'us_sp': 'エスアンドピーゴヒャクは、',
+    'us_nasdaq': 'ナスダックは、',
+    # 個別株
+    'st_intro': '個別株の株価をお知らせします。',
 }
 
 
@@ -109,6 +116,83 @@ def clips():
         seen.add(pct_key(i / 10))
     for s in sorted(seen, key=float):
         out['q' + s.replace('.', '_')] = (f'{s}パーセント上がりました。', 'head', 'num')
+    # 米ドル：Z ドル（0〜999）、X万Y千ドル（下3桁が0のとき）、小数のドル（0.01〜9.99 は小数2桁、10.0〜99.9 は小数1桁）
+    for z in range(0, 1000):
+        out[f'd{z}'] = (f'{z}ドル。', 'all', None)
+    for x in range(0, 20):
+        for y in range(0, 10):
+            if x == 0 and y == 0:
+                continue
+            head = (f'{x}万' if x else '') + (('千' if not x and y == 1 else f'{y}千') if y else '')
+            out[f'kd{x}_{y}'] = (head + 'ドル。', 'all', 'num')
+    for s in sorted({dollar_key(i / 100) for i in range(1, 1000)} | {dollar_key(i / 10) for i in range(100, 1000)}, key=float):
+        out['dd' + s.replace('.', '_')] = (f'{s}ドル。', 'all', 'num')
+    return out
+
+
+def dollar_key(v):
+    """小数のドル → 部品名の数字部分（voice.js の dollarTokens と同じ決まり。10未満は小数2桁、10以上は小数1桁。末尾の0は読まない）"""
+    s = f'{v:.2f}' if v < 10 else f'{v:.1f}'
+    return s.rstrip('0').rstrip('.') if '.' in s else s
+
+
+# ---------------- 銘柄名（個別株の読み上げ用。「トヨタ自動車は、」のように読む） ----------------
+NAME_BITRATE = '32k'
+
+
+def name_key(code):
+    """銘柄コード → 部品名（voice.js の nameClip と同じ決まり。英数字と - 以外は _ と16進2桁にする）"""
+    return 'n_' + ''.join(c if c.isalnum() or c == '-' else f'_{ord(c):02x}' for c in code)
+
+
+# 銘柄名によく出る英単語の読み（ここに無い英字は、VOICEVOX が1文字ずつ読む。ETF・MSCI などの略語はそれで自然）
+EN_WORDS = {
+    'NEXT': 'ネクスト', 'FUNDS': 'ファンズ', 'Fund': 'ファンド', 'iFreeETF': 'アイフリーイーティーエフ', 'iFree': 'アイフリー',
+    'MAXIS': 'マクシス', 'REIT': 'リート', 'NZAM': 'エヌザム', 'NOTES': 'ノーツ', 'TOPIX': 'トピックス', 'SPDR': 'スパイダー',
+    'One': 'ワン', 'WisdomTree': 'ウィズダムツリー', 'NASDAQ': 'ナスダック', 'FTSE': 'フッツィー', 'Holdings': 'ホールディングス',
+    'HOLDINGS': 'ホールディングス', 'Direxion': 'ディレクシオン', 'Japan': 'ジャパン', 'JAPAN': 'ジャパン', 'Nifty': 'ニフティ',
+    'GROUP': 'グループ', 'Group': 'グループ', 'Core': 'コア', 'Prime': 'プライム', 'DAX': 'ダックス', 'Ex': 'エクス',
+    'Financials': 'フィナンシャルズ', 'KOKUSAI': 'コクサイ', 'Global': 'グローバル', 'Technologies': 'テクノロジーズ',
+    'technologies': 'テクノロジーズ', 'COMPANY': 'カンパニー', 'NOMURA': 'ノムラ', 'KOSPI': 'コスピ', 'Morningstar': 'モーニングスター',
+    'DIGITAL': 'デジタル', 'TECH': 'テック', 'FANG': 'ファング', 'TOKYO': 'トーキョー', 'BASE': 'ベース', 'MIRARTH': 'ミラース',
+    'and': 'アンド', 'iBoxx': 'アイボックス', 'Veritas': 'ベリタス', 'In': 'イン', 'Silico': 'シリコ', 'Solution': 'ソリューション',
+    'Work': 'ワーク', 'robot': 'ロボット', 'home': 'ホーム', 'GAIA': 'ガイア', 'Cocolive': 'ココリブ', 'Lib': 'リブ', 'Umios': 'ウミオス',
+    'VRAIN': 'ブレイン', 'JESCO': 'ジェスコ', 'TANAKEN': 'タナケン', 'is': 'イズ', 'S&P': 'エスアンドピー', 'M&A': 'エムアンドエー',
+    'QQQ': 'トリプルキュー', 'State': 'ステート', 'Street': 'ストリート', 'Exchange': 'エクスチェンジ', 'Bitcoin': 'ビットコイン',
+}
+
+
+def kana_words(t):
+    import re
+    return re.sub(r'[A-Za-z][A-Za-z&]*', lambda m: EN_WORDS.get(m.group(0), m.group(0)), t).replace('&', 'アンド')
+
+
+def spoken_name(name, kana=''):
+    """読み上げる銘柄名：かっこ書き（「（ADR）」など）を除き、英字を含む名前は、読み（カタカナ）が英字を含まなければそちらを読む"""
+    import re
+    strip = lambda t: re.sub(r'[（(][^）)]*[）)]', '', t).strip()
+    n = strip(name)
+    k = strip(kana.split('|')[0]) if kana else ''
+    if re.search('[A-Za-zＡ-Ｚａ-ｚ]', n) and k and not re.search('[A-Za-zＡ-Ｚａ-ｚ]', k):
+        return k
+    import unicodedata
+    return kana_words(unicodedata.normalize('NFKC', n))
+
+
+def names():
+    import json
+    import re
+    out = {}
+    jp = json.loads((ROOT / 'data/jp-stocks.json').read_text())['list']
+    for code, v in jp.items():
+        t = spoken_name(v[0], v[2] if len(v) > 2 else '')
+        if t:
+            out[name_key(code)] = (t + 'は、', 'all', None, NAME_BITRATE)
+    us = (ROOT / 'js/us-names.js').read_text()
+    for code, ja in re.findall(r"""^\s+['"]?([A-Z][A-Z0-9.-]*)['"]?: \[['"]([^'"]+)['"]""", us, re.M):
+        t = spoken_name(ja)
+        if t:
+            out[name_key(code)] = (t + 'は、', 'all', None, NAME_BITRATE)
     return out
 
 
@@ -209,7 +293,9 @@ def scale(p, k):
 
 def render(item):
     from voicevox_core import AudioQuery
-    name, (text, part, how) = item
+    name, spec = item
+    text, part, how = spec[:3]
+    bitrate = spec[3] if len(spec) > 3 else BITRATE
     aps = syn.create_accent_phrases(text, STYLE)
     if how == 'num':
         aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
@@ -246,7 +332,7 @@ def render(item):
         x *= 31000 / peak
     pcm = np.clip(x, -32768, 32767).astype('<i2').tobytes()
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(sr), '-ac', '1', '-i', 'pipe:0',
-           '-c:a', 'libmp3lame', '-b:a', BITRATE, '-map_metadata', '-1', '-write_xing', '0',
+           '-c:a', 'libmp3lame', '-b:a', bitrate, '-map_metadata', '-1', '-write_xing', '0',
            str(OUT / f'{name}.mp3')]
     subprocess.run(cmd, input=pcm, check=True)
     return name
@@ -254,12 +340,20 @@ def render(item):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    items = list(clips().items())
+    items = list(clips().items()) + list(names().items())
     keep = {f'{n}.mp3' for n, _ in items}
     for f in OUT.glob('*.mp3'):        # 使わなくなった部品は消す
         if f.name not in keep:
             f.unlink()
-    with multiprocessing.Pool(initializer=init) as pool:
+    # すでにある部品は作り直さない（FORCE=1 のときは全部作り直す。声や読み方の決まりを変えたとき）
+    if os.environ.get('FORCE') != '1':
+        items = [it for it in items if not (OUT / f'{it[0]}.mp3').exists()]
+    # ONLY=接頭辞（例：ONLY=d,dd,kd,p_）で、その部品だけを作る
+    only = [x for x in os.environ.get('ONLY', '').split(',') if x]
+    if only:
+        items = [it for it in items if any(it[0].startswith(o) for o in only)]
+    print(f'{len(items)} clips to make', file=sys.stderr)
+    with multiprocessing.Pool(int(os.environ.get('PROCS', '0')) or None, initializer=init) as pool:
         for i, _ in enumerate(pool.imap_unordered(render, items, chunksize=16), 1):
             if i % 200 == 0:
                 print(f'{i}/{len(items)}', file=sys.stderr)

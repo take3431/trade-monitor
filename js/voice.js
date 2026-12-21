@@ -71,6 +71,77 @@ export function voicePlan(which, { n225 = null, topix = null } = {}) {
   return body ? out : [];
 }
 
+/* ---------------- 米ドル ----------------
+   100ドル以上は整数（143ドル、4万9千7百23ドル）、10〜100ドル未満は小数1桁（25.4ドル）、10ドル未満は小数2桁（0.22ドル）。
+   部品：d{Z}「Zドル」（0〜999）、kd{X}_{Y}「X万Y千ドル」、k{X}_{Y}「X万Y千」（続きあり。円と同じ部品）、dd{S}「Sドル」（小数） */
+function dollarTokens(v, int = false) {
+  v = Math.abs(v);
+  if (int) v = Math.round(v);
+  if (v < 99.95 && !int) {
+    let s = v < 10 ? v.toFixed(2) : v.toFixed(1);
+    if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    if (s === '0') return ['d0'];
+    return [`dd${s.replace('.', '_')}`];
+  }
+  const n = Math.round(v);
+  const x = Math.floor(n / 10000), y = Math.floor((n % 10000) / 1000), z = n % 1000;
+  if (x >= 20) return null;
+  if (!x && !y) return [`d${z}`];
+  if (!z) return [`kd${x}_${y}`];
+  return [`k${x}_${y}`, `d${z}`];
+}
+// 値の動き（前日比・前日比率）：「前日比プラス、〇〇、〇〇パーセント上がりました」。money：金額の部品を作る関数
+function movePlan(q, money, now) {
+  const up = (v) => (v > 0 ? (now ? 'p_up_now' : 'p_up_past') : (now ? 'p_down_now' : 'p_down_past'));
+  if (q.chg == null || q.pct == null) return [];
+  if (Math.abs(q.pct) < 0.005) return [now ? 'p_same_now' : 'p_same_past'];
+  const c = money(q.chg), p = pctToken(q.pct);
+  if (!c || !p) return null;
+  const dir = q.pct || q.chg;
+  return [dir >= 0 ? 'p_zen_plus' : 'p_zen_minus', GAP.s, ...c, GAP.m, p, up(dir)];
+}
+
+/* 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
+   dow：{ price, chg, pct }（NYダウ。ドルで読む）／ sp・nas：{ pct }（S&P500・ナスダック総合。前日比率だけ読む。TOPIX と同じ）
+   例：「米国市場の終値をお知らせします。ニューヨークダウは、よんまんきゅうせんななひゃくにじゅうさんドル。
+        前日比プラス、ひゃくよんじゅうきゅうドル、れいてんさんパーセント上がりました。エスアンドピーゴヒャクは、…」 */
+export function voicePlanUS({ dow = null, sp = null, nas = null } = {}) {
+  const out = ['p_us_intro', GAP.l];
+  let body = false;
+  if (dow && dow.price != null) {
+    const price = dollarTokens(dow.price, true);
+    // ダウの前日比は整数のドルで読む（「ひゃくよんじゅうきゅうドル」）
+    const mv = movePlan(dow, (v) => dollarTokens(v, true), false);
+    if (!price || !mv) return null;
+    out.push('p_us_dow', GAP.s, ...price, GAP.l, ...mv, ...(mv.length ? [GAP.l] : []));
+    body = true;
+  }
+  for (const [q, head] of [[sp, 'p_us_sp'], [nas, 'p_us_nasdaq']]) {
+    if (!q || q.pct == null) continue;
+    if (Math.abs(q.pct) < 0.005) { out.push(head, GAP.s, 'p_same_past', GAP.l); body = true; continue; }
+    const p = pctToken(q.pct);
+    if (!p) return null;
+    out.push(head, GAP.s, p, q.pct > 0 ? 'p_up_past' : 'p_down_past', GAP.l);
+    body = true;
+  }
+  return body ? out : [];
+}
+
+/* 個別株：銘柄名の部品のファイル名（tools/gen-voice.py の name_key と同じ決まり） */
+export const nameClip = (code) => 'n_' + [...code].map((c) => (/[A-Za-z0-9-]/.test(c) ? c : `_${c.charCodeAt(0).toString(16).padStart(2, '0')}`)).join('');
+/* 個別株1銘柄の部品の並び。q：{ price, chg, pct } ／ us：米ドルで読むか ／ now：取引中（「上がっています」と読む）
+   例：「トヨタ自動車は、さんぜんよんひゃくえん。前日比マイナス、じゅうにえん、れいてんさんごパーセント下がりました。」
+   読めない値（大きすぎる など）なら null */
+export function voicePlanStock(code, q, { us = false, now = false } = {}) {
+  if (!q || q.price == null) return null;
+  const money = us ? dollarTokens : yenTokens;
+  const price = money(q.price);
+  const mv = movePlan(q, money, now);
+  if (!price || !mv) return null;
+  return [nameClip(code), GAP.s, ...price, GAP.l, ...mv, GAP.l];
+}
+export const STOCK_INTRO = ['p_st_intro', GAP.l];
+
 /* ---------------- 部品の読み込み ---------------- */
 const cache = new Map(); // 部品名 -> Float32Array（前後の無音を削ったもの）
 let decoder = null;

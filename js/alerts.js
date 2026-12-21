@@ -69,18 +69,22 @@ export function unlockAudio() {
 }
 /* 音色（すべてアプリ内で作る。音声ファイルは読み込まない）
    ・alert：株価アラート。「ピンポーン」を1.6秒ごと（はっきり気づける音）
-   ・jp：日本市場の開始。木琴（マリンバ）のような柔らかい「ポロロン」と上がる3音（ソ・レ・ソ）。2.4秒ごと
-   ・us：米国市場の開始。ホテルのロビーのチャイムのような、余韻のある「キン・コン・カン」と下がる3音（ミ・ド#・ラ）。3.2秒ごと
-   市場の開始の音は、耳に刺さらないよう音量を控えめにし、角の取れた立ち上がりと自然な減衰にしている。 */
+   ・jp：日本市場の開始。木のカリンバのような、丸く温かい「ポロン・ポロン」とゆっくり上がる3音（ファ・ラ・ド）
+   ・us：米国市場の開始。ふわっとふくらんで消える、やわらかなパッドの和音（ミ・ソ#・シ）。少しずらした音を重ねたゆらぎのある響き
+   市場の開始の音は、びっくりしないように
+   ・高い音を使わない（中音域だけ。高い倍音も弱くし、さらに高い音を和らげるフィルターを通す）
+   ・立ち上がりを遅くして、「カン」と鳴らさず「ふわっ」と鳴らす
+   ・1回目を小さく、2回目・3回目と少しずつ大きくする（いきなり大きな音が鳴らない）
+   ・音量を控えめにする */
 const SOUNDS = {
   alert: { period: 1.6, gain: 1.6, notes: [[1318.5, 0], [987.8, 0.32]], decay: 1.0, attack: 0.01,
     partials: [['triangle', 1, 0.9], ['sine', 2, 0.25], ['sine', 3, 0.1]] },
-  // マリンバ風：基音＋4倍音（木の鍵盤らしい響き）を少しだけ。短めの余韻
-  jp: { period: 2.4, gain: 0.9, notes: [[392.0, 0], [587.3, 0.16], [784.0, 0.32]], decay: 1.1, attack: 0.006,
-    partials: [['sine', 1, 0.75], ['sine', 4, 0.12], ['sine', 2, 0.08]] },
-  // チャイム風：三角波＋鐘らしい少しずれた倍音（2.76倍）。長めの余韻
-  us: { period: 3.2, gain: 0.8, notes: [[659.3, 0], [554.4, 0.45], [440.0, 0.9]], decay: 1.9, attack: 0.012,
-    partials: [['triangle', 1, 0.7], ['sine', 2.76, 0.1], ['sine', 2, 0.12]] },
+  // カリンバ風：基音に、木の響きらしい3倍音をほんの少し。立ち上がりは柔らかく、余韻は中くらい
+  jp: { period: 2.6, gain: 0.6, notes: [[349.2, 0], [440.0, 0.26], [523.3, 0.52]], decay: 1.7, attack: 0.04, lp: 1800, swell: true,
+    partials: [['sine', 1, 0.55], ['sine', 2, 0.05], ['sine', 3.01, 0.025]] },
+  // パッド風：ゆっくりふくらむ和音。わずかにずらした音（1.004倍）を重ねて、やさしいゆらぎを出す
+  us: { period: 3.0, gain: 0.6, notes: [[329.6, 0], [415.3, 0.32], [493.9, 0.64]], decay: 2.4, attack: 0.16, lp: 1600, swell: true,
+    partials: [['sine', 1, 0.45], ['sine', 1.004, 0.2], ['sine', 2, 0.03]] },
   // 日本市場の終了：「おつかれさま」のように、ふわっと下がる3音（ソ・ミ・ド）。ゆっくり立ち上がり、長く消えていく
   jpClose: { period: 2.5, gain: 0.7, notes: [[784.0, 0], [659.3, 0.34], [523.3, 0.68]], decay: 1.8, attack: 0.05,
     partials: [['sine', 1, 0.6], ['sine', 1.003, 0.18], ['sine', 2, 0.04]] },
@@ -96,9 +100,10 @@ const SOUNDS = {
 const BELL_SPACING = 2.5;
 export const bellCount = (sec) => Math.max(1, Math.floor(sec / BELL_SPACING));
 let alarmTimer = null, alarmUntil = 0, alarmOut = null, alarmKindNow = null;
-function chimeOnce(at, snd) {
+function chimeOnce(at, snd, k = 1) {
   for (const [f, dt] of snd.notes) {
-    for (const [type, mul, vol] of snd.partials) {
+    for (const [type, mul, v] of snd.partials) {
+      const vol = v * k;
       const o = actx.createOscillator();
       const g = actx.createGain();
       o.type = type;
@@ -127,12 +132,22 @@ export function playAlarm(sec = 10, kind = 'alert') {
   out.gain.value = snd.gain;
   comp.connect(out).connect(actx.destination);
   alarmOut = comp;
+  if (snd.lp) {
+    // 高い音を和らげる（耳に刺さらないように）
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = snd.lp;
+    lp.Q.value = 0.5;
+    lp.connect(comp);
+    alarmOut = lp;
+  }
   alarmKindNow = kind;
   if (kind !== 'alert' && SOUNDS[kind]) {
     // 決まった回数だけ、2.5秒おきに予約して鳴らし、最後の音が自然に消えたら終わる
     const n = bellCount(sec);
     const t0 = actx.currentTime + 0.05;
-    for (let i = 0; i < n; i++) chimeOnce(t0 + i * BELL_SPACING, snd);
+    // swell：1回目は小さく、少しずつ大きくする（55% → 80% → 100%）
+    for (let i = 0; i < n; i++) chimeOnce(t0 + i * BELL_SPACING, snd, snd.swell ? Math.min(1, 0.55 + 0.25 * i) : 1);
     const total = ((n - 1) * BELL_SPACING + snd.notes[snd.notes.length - 1][1] + snd.decay + 0.3) * 1000;
     alarmUntil = Date.now() + total;
     alarmTimer = setTimeout(() => finishAlarm(0.2), total);

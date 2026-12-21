@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261221160958';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261221160958';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261221180152';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261221180152';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -334,7 +334,7 @@ const overError = (prio = PRIO.show, initial = false) => {
   if (b.n < DAILY_CAP) return Object.assign(new Error(`裏での取得は今日の分（${WARM_CAP}回）を使い切りました。表示中の銘柄は更新を続けます`), { budget: true, quiet: true });
   return Object.assign(new Error(`本日の通信上限（${DAILY_CAP}回）に達しました`), { budget: true });
 };
-/* 使う速さの目安：その時刻までに使ってよい回数（0時に40回、そこから24時に「上限−60回」まで一定の割合で増える）。
+/* 使う速さの目安：その時刻までに使ってよい回数（0時に40回（ただし80回までは延ばさない）、そこから24時に「上限−60回」まで一定の割合で増える）。
    これを超えて使っているときは、更新の間隔をその割合だけ延ばす（最大6倍）。24時間動かしても上限の手前で収まり、
    最後の60回は手での操作・読み上げの分として残る。ふつうの使い方ではほとんど超えない。30秒ごとに計算し直す */
 const PACE_END = DAILY_CAP - 60;
@@ -343,7 +343,8 @@ export function paceFactor(now = Date.now()) {
   if (now - paceMemo.at < 30e3) return paceMemo.f;
   const b = budgetToday();
   const frac = ((now + 9 * 3600e3) % 86400e3) / 86400e3;
-  const allow = 40 + (PACE_END - 40) * frac;
+  // 米国の取引（日本時間の0時〜6時）は1日の始めにあるので、早い時間でも80回までは延ばさない
+  const allow = Math.max(80, 40 + (PACE_END - 40) * frac);
   paceMemo = { at: now, f: b.n > allow ? Math.min(6, b.n / allow) : 1 };
   return paceMemo.f;
 }
@@ -953,7 +954,7 @@ function refreshBase(code, prio) {
     if (lastNew && dataLive(now, mkt(code)) && now - lastNew[0] * 1000 >= 20 * 3600e3) openTried.set(code, dayKey(now));
     // 値が前回と同じ（取引が無かった等）なら、保存済みのデータは書き換えず取得時刻だけ更新する
     // （補正のときは過去の足を直すので、最新の値が同じでも保存する）
-    if (!full && !fix && lastOld && lastNew && base.bars.length && lastOld.join() === lastNew.join() && base.meta?.price === parsed.meta.price) {
+    if (!full && !fix && lastOld && lastNew && base.bars.length && lastOld.join() === lastNew.join() && base.meta?.price === parsed.meta.price && (base.meta?.time ?? null) === (parsed.meta.time ?? null)) {
       return saveUnchanged(code, base, now);
     }
     const v = { ...packBase(daily, base, full), meta: parsed.meta, fetchedAt: now, fullAt: full ? now : base.fullAt,
@@ -1159,7 +1160,7 @@ async function fetchApproxOpens(codes, prio) {
 // loose：当日の始値が無くても、前日の終値で代用して更新してよい銘柄（上部ティッカー用。現在値・前日比が分かればよいので、
 //        始値のためだけに1銘柄ずつの通信をしない。代用した始値は約1か月後の補正で正確な値に直す）
 const sending = new Map(); // まとめて取得で、いま通信中の銘柄 -> その通信が終わる Promise
-async function runBatch(all, prio, loose = null) {
+async function runBatch(all, prio, loose = null, approx = false) {
   const built = Date.now();
   let now = built, codes = all;
   const waits = new Set();
@@ -1182,14 +1183,14 @@ async function runBatch(all, prio, loose = null) {
   }).catch((e) => { for (const c of codes) if (sending.get(c) === mine) sending.delete(c); done(); throw e; });
   try {
     if (!json) return new Set();
-    return await mergeBatch(codes, json, prio, loose, now);
+    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen);
   } finally {
     for (const c of codes) if (sending.get(c) === mine) sending.delete(c);
     done();
     await Promise.all(waits);
   }
 }
-async function mergeBatch(codes, json, prio, loose, now) {
+async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
   const bases = new Map();
   for (const c of codes) bases.set(c, await getStored(c, 'base'));
   const results = sparkResults(json);
@@ -1200,8 +1201,8 @@ async function mergeBatch(codes, json, prio, loose, now) {
     const x = results.get(ySym(c));
     const base = bases.get(c);
     if (!x || !base?.bars?.length) { leftover.add(c); continue; }
-    const m = mergeSpark(base, x, cfg.approxOpen, c, !!loose?.has(c));
-    if (m.need === 'open' && cfg.approxOpen) { needOpen.push(c); pending.push([c, x, base]); continue; }
+    const m = mergeSpark(base, x, approxOpen, c, !!loose?.has(c));
+    if (m.need === 'open' && approxOpen) { needOpen.push(c); pending.push([c, x, base]); continue; }
     if (m.need === 'split') {
       // 取り直すまでの間も表示は続けられるよう、データは残したまま「要取り直し」の印を付ける
       record({ t: Date.now(), code: c, what: '株式分割・併合を検知（次の表示で10年分を取り直し）', route: '—', ok: true, ms: 0, note: '' });
@@ -1245,7 +1246,8 @@ async function saveUnchanged(code, base, now) {
 async function saveMerged(code, base, m, now) {
   const last = base.bars[base.bars.length - 1];
   const nl = m.daily[m.daily.length - 1];
-  if (last.join() === nl.join() && base.meta?.price === m.meta.price) { await saveUnchanged(code, base, now); return; }
+  // 値も時刻も同じときだけ「変わらず」（値が同じでも時刻が新しければ保存する。前日比が「−」のまま残らないように）
+  if (last.join() === nl.join() && base.meta?.price === m.meta.price && (base.meta?.time ?? null) === (m.meta.time ?? null)) { await saveUnchanged(code, base, now); return; }
   await putStored(code, 'base', { ...packBase(m.daily, base, false), meta: m.meta, fetchedAt: now, fullAt: base.fullAt,
     approxSince: base.approxSince || (m.approx ? now : null) });
 }
@@ -1377,6 +1379,33 @@ export async function refreshNow(codes, maxAgeMs = 30e3) {
   for (const c of list) { const w = p.then((l) => l.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
   try { left = await p; } catch { left = new Set(list); } finally { for (const c of list) batchWaiters.delete(c); }
   for (const c of left) await refreshBase(c, PRIO.show).catch(() => {});
+}
+
+/* 決まった銘柄をまとめて最新にする（市場が開いたとき・全銘柄一覧を開いたとき）。20銘柄ずつ1回の通信で、最大 max 銘柄。
+   有効時間内の銘柄・10年分が要る銘柄・今日データなし／失敗続きの銘柄は取らない（ほかで取っている途中の銘柄も）。
+   当日の始値はまとめて取れないので、最初の1分の値で近似する（20銘柄で1回。約1か月後の補正で正確な値に直す）。
+   まとめて直せなかった銘柄は、表示するときにいつもの方法で取る。通信した回数を返す */
+export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100 } = {}) {
+  if (wiped || cfg.demo || !isLeader() || isOffline() || cooling() || budgetStatus().over) return 0;
+  const now = Date.now();
+  const todo = [];
+  for (const c of codes) {
+    if (todo.length >= max) break;
+    if (todo.includes(c) || batchWaiters.has(c) || sending.has(c) || inflight.has(keyOf(c, 'base')) || noDataToday(c) || gaveUpToday(c)) continue;
+    const k = keyOf(c, 'base');
+    // たくさんの銘柄を見るので、表示用のメモリの控え（60件）を入れ替えない読み方をする
+    const b = mem.has(k) ? mem.get(k) : await idb('readonly', (s) => s.get(k));
+    if (!b?.bars?.length || needsFull(b, c) || isFresh(b.fetchedAt, ttlOf(c, b, now), now, mkt(c))) continue;
+    todo.push(c);
+  }
+  let n = 0;
+  for (let i = 0; i < todo.length; i += BATCH_MAX) {
+    const chunk = todo.slice(i, i + BATCH_MAX);
+    const p = runBatch(chunk, prio, null, true);
+    for (const c of chunk) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
+    try { await p; n++; } catch { break; } finally { for (const c of chunk) batchWaiters.delete(c); }
+  }
+  return n;
 }
 
 async function refreshViaBatch(code, prio) {

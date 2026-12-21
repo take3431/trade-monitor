@@ -149,3 +149,33 @@ export function closeSentences(which, { n225 = null, topix = null } = {}) {
   }
   return out.length > 1 ? out.filter(Boolean) : [];
 }
+
+// 米ドル：100ドル以上は整数、10ドル以上は小数1桁、10ドル未満は小数2桁（末尾の0は読まない）
+const usd = (v, int = false) => {
+  v = Math.abs(v);
+  if (int || v >= 99.95) return `${Math.round(v).toLocaleString('ja-JP')}ドル`;
+  return `${Number(v.toFixed(v < 10 ? 2 : 1))}ドル`;
+};
+const moveText = (q, money, now) => {
+  if (q.chg == null || q.pct == null) return '';
+  if (Math.abs(q.pct) < 0.005) return now ? '前日と変わらずです。' : '前日と変わりませんでした。';
+  const d = q.pct || q.chg;
+  return `前日比${d >= 0 ? 'プラス' : 'マイナス'}${money(q.chg)}、${pctText(q.pct)}${now ? (d > 0 ? '上がっています' : '下がっています') : moved(d)}。`;
+};
+/* 米国市場の指数（用意した声が使えないときに、端末の音声合成で読む文）。dow：{ price, chg, pct } ／ sp・nas：{ pct } */
+export function usSentences({ dow = null, sp = null, nas = null } = {}) {
+  const out = [];
+  if (dow && dow.price != null) out.push(`ニューヨークダウは、${usd(dow.price, true)}。`, moveText(dow, (v) => usd(v, true), false));
+  for (const [q, head] of [[sp, 'S&P500は、'], [nas, 'ナスダックは、']]) {
+    if (!q || q.pct == null) continue;
+    out.push(Math.abs(q.pct) < 0.005 ? `${head}前日と変わりませんでした。` : `${head}${pctText(q.pct)}${moved(q.pct)}。`);
+  }
+  const body = out.filter(Boolean);
+  return body.length ? ['米国市場の終値をお知らせします。', ...body] : [];
+}
+/* 個別株1銘柄の文。us：米ドルで読む ／ now：取引中 */
+export function stockSentences(name, q, { us = false, now = false } = {}) {
+  if (!q || q.price == null) return [];
+  const money = us ? (v) => usd(v) : yen;
+  return [`${name}は、${money(q.price)}。`, moveText(q, money, now)].filter(Boolean);
+}

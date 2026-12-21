@@ -51,6 +51,8 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* タブレット（iPad など）で、ダブルタップでの拡大を待つ分の遅れ（約0.3秒）を出さない。ピンチでの拡大・スクロールはそのまま */
+html { touch-action: manipulation; }
 body {
   background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", sans-serif;
@@ -373,7 +375,16 @@ body.locked > *:not(#gate):not(svg) { visibility: hidden; }
 .settings.alert-mode :is(.c-sw, .c-edit, #mainPanel, .list-hint, .del) { display: none; }
 .icon-btn.clr { color: var(--muted); }
 .icon-btn.clr:disabled { opacity: .3; }
-#btnAlertMode[aria-pressed="true"], #btnOvChart[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); box-shadow: 0 0 0 1px var(--accent); }
+/* 個別株の読み上げ：「読み上げ銘柄設定」を押している間は、一覧の各行の右端に ON/OFF を出す（設定株価・アラートの列は隠す） */
+.settings:not(.speak-mode) :is(.c-speak, .speak-hint) { display: none; }
+.settings.speak-mode :is(.c-target, .c-alert, .clr, .alert-hint) { display: none; }
+.c-speak { width: 5rem; text-align: center; }
+.spk-times { display: inline-flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+.spk-times input { height: 2.2rem; width: 7rem; padding: 0 .3rem; border-radius: 7px; border: 1px solid var(--border2); background: var(--bg); color: inherit; font: inherit; }
+.spk-dows { display: inline-flex; flex-wrap: wrap; gap: .2rem .7rem; }
+.spk-dows label { display: inline-flex; align-items: center; gap: .2rem; }
+#btnSpkPick { white-space: nowrap; }
+#btnSpkPick[aria-pressed="true"], #btnAlertMode[aria-pressed="true"], #btnOvChart[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); box-shadow: 0 0 0 1px var(--accent); }
 .c-price { width: 6.5rem; font-variant-numeric: tabular-nums; }
 .c-target { width: 10rem; }
 .c-alert { width: 5.5rem; text-align: center; }
@@ -600,6 +611,8 @@ body.in-settings .alert-stack { top: auto; right: auto; left: calc(1.2rem + env(
   .c-price { width: 5rem; }
   .c-target { width: 7.5rem; }
   .c-alert { width: 3.6rem; }
+  .c-speak { width: 3.6rem; }
+  table.list th.c-speak { padding-left: .1rem; padding-right: .1rem; white-space: nowrap; }
   .hint { padding: .35rem .6rem; font-size: .7rem; }
   .panel { overflow: visible; }
   .panel-scroll { overflow: visible; flex: none; margin: 0 -.6rem; }
