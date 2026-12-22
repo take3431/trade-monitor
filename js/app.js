@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261222090635';
-import * as D from './data.js?v=20261222090635';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222090635';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222090635';
-import { Rotator } from './ticker.js?v=20261222090635';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222090635';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222090635';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222090635';
+import * as M from './market.js?v=20261222094400';
+import * as D from './data.js?v=20261222094400';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222094400';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222094400';
+import { Rotator } from './ticker.js?v=20261222094400';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222094400';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222094400';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222094400';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -47,19 +47,23 @@ const DEFAULTS = {
   ovBars: { '1d': 490, '1wk': 260, '1mo': 0 }, // チャート一覧の表示期間（日足2年・週足5年・月足10年）
   ta: JSON.parse(JSON.stringify(TA_DEFAULT)),
   closeJP: true, closeUS: true, closeSec: 5,
-  // 市場終了時の読み上げ：全体・前場終了・後場終了・日経平均・TOPIX
-  voiceOn: true, voiceAM: true, voicePM: true, voiceN225: true, voiceTopix: true,
-  voiceUS: true, // 米国市場の結果（日本の取引日の朝 8:30）
-  // 個別株の読み上げ：ON/OFF・読む銘柄（最大20）・1日の回数・時刻・読む日（日本市場が開いている日／毎日／曜日を指定）
+  // 市場終了時の読み上げ：全体・前場終了・後場終了・読む指数（日本市場）
+  voiceOn: true, voiceAM: true, voicePM: true, voiceJPIdx: ['^N225', '1306'],
+  voiceUS: true, voiceUSIdx: ['^DJI', '^GSPC', '^IXIC'], // 米国市場の結果（日本の取引日の朝 8:30）・読む指数
+  // 個別株の読み上げ：ON/OFF・読む銘柄（最大50）・1日の回数・時刻・読む日（日本市場が開いている日／毎日／曜日を指定）
   spk: { on: true, codes: [], n: 1, times: ['16:00', '12:00', '23:45'], days: 'trade', dow: [1, 2, 3, 4, 5] },
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
   tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
   // 指数ボード：表示する・何枚ごと（2〜99）・表示する銘柄
   board: { on: true, every: 10, sec: 10, codes: BOARD_DEFAULT.slice() },
 };
-const VOICE_KEYS = ['voiceOn', 'voiceAM', 'voicePM', 'voiceN225', 'voiceTopix', 'voiceUS'];
-const VOICE_CHK = { voiceOn: 'chkVoiceOn', voiceAM: 'chkVoiceAM', voicePM: 'chkVoicePM', voiceN225: 'chkVoiceN225', voiceTopix: 'chkVoiceTopix', voiceUS: 'chkVoiceUS' };
-const SPK_MAX = 20; // 個別株の読み上げの銘柄数の上限（まとめて取得1回に収まる数）
+const VOICE_KEYS = ['voiceOn', 'voiceAM', 'voicePM', 'voiceUS'];
+const VOICE_CHK = { voiceOn: 'chkVoiceOn', voiceAM: 'chkVoiceAM', voicePM: 'chkVoicePM', voiceUS: 'chkVoiceUS' };
+// 読み上げで選べる指数（この順に読む）。登録していない指数も読める（データは読み上げの前に取る。TOPIX・グロース250 は連動ETFの前日比率）
+const VOICE_JP_IDX = [['^N225', '日経平均'], ['1306', 'TOPIX'], ['2516', 'グロース250']];
+const VOICE_US_IDX = [['^DJI', 'NYダウ'], ['^GSPC', 'S&P500'], ['^IXIC', 'ナスダック総合'], ['^NDX', 'ナスダック100'], ['^SOX', 'SOX指数'], ['^RUT', 'ラッセル2000'], ['^VIX', 'VIX指数']];
+const idxPick = (v, all) => (Array.isArray(v) ? all.map(([c]) => c).filter((c) => v.includes(c)) : null);
+const SPK_MAX = 50; // 個別株の読み上げの銘柄数の上限（読む前の取得は、まとめて取得で最大3回）
 const SPK_DAYS = ['trade', 'daily', 'dow'];
 // 画面に出さない固定値
 const CACHE_MIN = 2;      // 場中のキャッシュ有効時間（分）の基本。銘柄数・切り替え間隔に応じて自動で延ばす（dataPlan）
@@ -116,6 +120,9 @@ function cleanSettings(raw) {
   s.closeUS = raw.closeUS !== undefined ? !!raw.closeUS : DEFAULTS.closeUS;
   s.closeSec = int(raw.closeSec, 3, 30, DEFAULTS.closeSec);
   for (const k of VOICE_KEYS) s[k] = raw[k] !== undefined ? !!raw[k] : DEFAULTS[k];
+  // 旧版の「日経平均を読む」「TOPIX を読む」の設定は、読む指数に引き継ぐ
+  s.voiceJPIdx = idxPick(raw.voiceJPIdx, VOICE_JP_IDX) ?? [raw.voiceN225 !== false && '^N225', raw.voiceTopix !== false && '1306'].filter(Boolean);
+  s.voiceUSIdx = idxPick(raw.voiceUSIdx, VOICE_US_IDX) ?? DEFAULTS.voiceUSIdx.slice();
   {
     const k = raw.spk && typeof raw.spk === 'object' ? raw.spk : {};
     const d = DEFAULTS.spk;
@@ -860,9 +867,12 @@ async function voiceQuotes(end, codes, fetch) {
   }
   return out;
 }
-function voiceCodes() {
-  return [settings.voiceN225 && '^N225', settings.voiceTopix && '1306'].filter(Boolean);
-}
+const voiceCodes = () => settings.voiceJPIdx.slice();
+const usVoiceCodes = () => settings.voiceUSIdx.slice();
+// 読む値：日経平均（値・前日比・前日比率）と、ほかの指数（前日比率）
+const jpVoiceItems = (q) => ({ n225: q['^N225'] || null, idx: voiceIdx(q, VOICE_JP_IDX, '^N225') });
+const usVoiceItems = (q) => ({ dow: q['^DJI'] || null, idx: voiceIdx(q, VOICE_US_IDX, '^DJI') });
+function voiceIdx(q, all, head) { return all.map(([c]) => c).filter((c) => c !== head && q[c]).map((c) => ({ code: c, q: q[c] })); }
 async function voiceTick(now) {
   if (voiceBusy || spkActive || !settings.voiceOn) return; // 端末に音声合成が無くても、用意した音声で読む
   const ses = voiceSession(now);
@@ -887,8 +897,7 @@ async function voiceTick(now) {
     if (alarmPlaying() && alarmKind() === 'alert') return; // 株価アラートが止まってから
     save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), ses.id].slice(-20));
     if (!ready.length) return; // 時間内にそろわなかった回は読まない
-    const pick = (c) => (ready.includes(c) ? q[c] : null);
-    await announce(ses.which, pick('^N225'), pick('1306'));
+    await announce(ses.which, jpVoiceItems(Object.fromEntries(ready.map((c) => [c, q[c]]))));
   } finally { voiceBusy = false; }
 }
 /* 読み上げの間は、指数ボード（ON のとき）を出したままにし、自動切替を止める。読み終わったら次の銘柄へ。
@@ -906,16 +915,17 @@ function releaseBoardForVoice() {
   if (bd.shown && !st.settingsOpen) go(1, false, true); // いつもの株価・チャート画面へ
   else { resetCountdown(); renderCountdown(); }
 }
-async function announce(which, n225, topix) {
-  if (!closeSentences(which, { n225, topix }).length) return null; // 読む値が無い
+// v：{ n225, idx }（jpVoiceItems）
+async function announce(which, v) {
+  if (!closeSentences(which, v).length) return null; // 読む値が無い
   const hold = boardForVoice();
-  try { return await announceNow(which, n225, topix); } finally { if (hold) releaseBoardForVoice(); }
+  try { return await announceNow(which, v); } finally { if (hold) releaseBoardForVoice(); }
 }
-async function announceNow(which, n225, topix) {
-  const lines = closeSentences(which, { n225, topix });
+async function announceNow(which, items) {
+  const lines = closeSentences(which, items);
   if (!lines.length) return null; // 読む値が無い
   // ふつうは、用意した声の部品をつないで、チャイムと一緒に音声として再生する（マナーモードや、日本語の声が無い端末でも鳴る）
-  const v = await playVoice(voicePlan(which, { n225, topix }));
+  const v = await playVoice(voicePlan(which, items));
   if (v.ok) return true;
   if (v.error === 'stopped') return false;
   if (v.error === 'not-allowed') { toast('ブラウザが音の再生を止めました。画面に一度触れてから、もう一度お試しください'); return false; }
@@ -946,9 +956,10 @@ async function sayPlan(plan, lines, { chime = true } = {}) {
 
 /* 米国市場の結果の読み上げ（日本の取引日の朝 8:30 に1回。8:50 までに開けば読む）
    ・まだ読んでいない、直近の米国市場の取引日の結果を読む（金曜の結果は月曜の朝、月曜が日本の祝日なら火曜の朝）
-   ・NYダウ（値・前日比・前日比率）、S&P500・ナスダック総合（前日比率）。値はティッカー・指数ボードと共有の保存データ
-   ・8:20 から、保存済みのデータが引けの値になっていなければ、3銘柄をまとめて1回で取りに行く（2分おき、最大3回） */
-const US_VOICE = ['^DJI', '^GSPC', '^IXIC'];
+   ・選んだ指数を読む：NYダウ（値・前日比・前日比率）、ほか（S&P500・ナスダック・SOX・VIX など）は前日比率。
+     値はティッカー・指数ボードと共有の保存データ。登録していない指数も読める
+   ・8:20 から、保存済みのデータが引けの値になっていなければ、まとめて1回で取りに行く（2分おき、最大3回）。
+     まだデータの無い指数は、そのとき1回だけ10年分を取り込む（その後は、ほかの銘柄と同じく差分だけ） */
 let usFetch = { id: null, at: 0, n: 0 };
 function usReady(q, end) {
   if (!q || q.price == null) return false;
@@ -958,6 +969,8 @@ function usReady(q, end) {
 }
 async function usVoiceTick(now) {
   if (voiceBusy || spkActive || !settings.voiceOn || !settings.voiceUS) return;
+  const US_VOICE = usVoiceCodes();
+  if (!US_VOICE.length) return;
   const ses = M.usMorning(now);
   if (!ses || !D.amLeader()) return;
   if (usFetch.id !== ses.id) usFetch = { id: ses.id, at: 0, n: 0 };
@@ -982,8 +995,7 @@ async function usVoiceTick(now) {
     if (alarmPlaying() && alarmKind() === 'alert') return;
     save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), ses.id].slice(-20));
     if (!ready.length) return;
-    const pick = (c) => (ready.includes(c) ? q[c] : null);
-    await announceUS({ dow: pick('^DJI'), sp: pick('^GSPC'), nas: pick('^IXIC') });
+    await announceUS(usVoiceItems(Object.fromEntries(ready.map((c) => [c, q[c]]))));
   } finally { voiceBusy = false; }
 }
 async function announceUS(v) {
@@ -999,10 +1011,10 @@ function voicePending(now) {
   const ses = voiceSession(now);
   if (ses && settings[ses.which === 'am' ? 'voiceAM' : 'voicePM'] && voiceCodes().length && !done.includes(ses.id)) return true;
   const us = M.usMorning(now);
-  return !!(us && settings.voiceUS && now >= us.at - 60e3 && !done.includes(us.id));
+  return !!(us && settings.voiceUS && usVoiceCodes().length && now >= us.at - 60e3 && !done.includes(us.id));
 }
 
-/* 個別株の読み上げ（アラート設定の「個別株の読み上げ」で選んだ最大20銘柄。初期は 16:00、日本市場が開いている日）
+/* 個別株の読み上げ（アラート設定の「個別株の読み上げ」で選んだ最大50銘柄。初期は 16:00、日本市場が開いている日）
    ・その時刻に1回（15分以内に開けば読む）。ほかの読み上げ・チャイム・アラートが鳴っている間は、終わるのを待つ
    ・値は保存済みのデータ（ほかの画面と共有）。3分前に、最新でない銘柄だけをまとめて1回で取りに行く（最新なら通信しない）
    ・読んでいる銘柄を株価・チャート画面に出し（保存済みのデータで。通信しない）、読み終わったら元の銘柄に戻して、
@@ -1095,7 +1107,17 @@ function voiceSoon(now) {
 function voiceDisable() {
   const on = $('chkVoiceOn').checked;
   for (const k of VOICE_KEYS.slice(1)) $(VOICE_CHK[k]).closest('.row').classList.toggle('off', !on);
+  $('voiceJPIdx').classList.toggle('off', !on || (!$('chkVoiceAM').checked && !$('chkVoicePM').checked));
+  $('voiceUSIdx').classList.toggle('off', !on || !$('chkVoiceUS').checked);
 }
+// 指数を選ぶボタン（チェックボックス）
+function setChips(id, codes) { $(id).querySelectorAll('input').forEach((el) => { el.checked = codes.includes(el.value); }); }
+function chipValues(id, all) { const on = new Set([...$(id).querySelectorAll('input:checked')].map((el) => el.value)); return all.map(([c]) => c).filter((c) => on.has(c)); }
+function buildChips(id, all) {
+  $(id).querySelector('.idx-chips').innerHTML = all.map(([c, label]) => `<label class="idx-chip"><input type="checkbox" value="${esc(c)}"><span>${esc(label)}</span></label>`).join('');
+}
+buildChips('voiceJPIdx', VOICE_JP_IDX);
+buildChips('voiceUSIdx', VOICE_US_IDX);
 
 /* 市場のデータが動き始めたら（東証 9:20・12:50、米国 23:30 ごろ。15秒の余裕をみて）、ティッカー・指数ボードと、
    表示中の銘柄をすぐ最新にする（各1回）。ふだんは次に表示するときまで待つので、始まってすぐの値を早く出すため */
@@ -1642,6 +1664,8 @@ function fillSettings() {
   $('chkCloseUS').checked = s.closeUS;
   $('selCloseSec').value = [3, 5, 10, 15, 30].includes(s.closeSec) ? String(s.closeSec) : '5';
   for (const k of VOICE_KEYS) $(VOICE_CHK[k]).checked = s[k];
+  setChips('voiceJPIdx', s.voiceJPIdx);
+  setChips('voiceUSIdx', s.voiceUSIdx);
   voiceDisable();
   $('chkDark').checked = s.theme === 'dark';
   $('chkDark').onchange = () => { document.documentElement.dataset.theme = $('chkDark').checked ? 'dark' : 'light'; };
@@ -1674,6 +1698,8 @@ function formValues() {
   s.closeUS = $('chkCloseUS').checked;
   s.closeSec = Number($('selCloseSec').value) || 5;
   for (const k of VOICE_KEYS) s[k] = $(VOICE_CHK[k]).checked;
+  s.voiceJPIdx = chipValues('voiceJPIdx', VOICE_JP_IDX);
+  s.voiceUSIdx = chipValues('voiceUSIdx', VOICE_US_IDX);
   s.theme = $('chkDark').checked ? 'dark' : 'light';
   s.colorMode = COLOR_MODES.includes($('selColor').value) ? $('selColor').value : 'jp'; s.font = $('segFont').dataset.v;
   return s;
@@ -1965,7 +1991,7 @@ document.querySelectorAll('.chime-test').forEach((b) => b.addEventListener('clic
   const sel = b.dataset.kind.endsWith('Close') ? $('selCloseSec') : $('selChimeSec');
   playAlarm(Number(sel.value) || 5, b.dataset.kind);
 }));
-$('chkVoiceOn').addEventListener('change', voiceDisable);
+['chkVoiceOn', 'chkVoiceAM', 'chkVoicePM', 'chkVoiceUS'].forEach((id) => $(id).addEventListener('change', voiceDisable));
 
 // 試聴：今の日経平均・TOPIX(ETF) を取得して（30秒以内に取ったものはそのまま使う）、今の値を読む
 let voiceTesting = false;
@@ -1975,7 +2001,7 @@ $('btnVoiceTest').addEventListener('click', async () => {
   if (isVoicePlaying() || isSpeaking()) { stopVoice(); stopSpeech(); return; }
   if (voiceTesting) return;
   voiceTesting = true;
-  const want = [$('chkVoiceN225').checked && '^N225', $('chkVoiceTopix').checked && '1306'].filter(Boolean);
+  const want = chipValues('voiceJPIdx', VOICE_JP_IDX);
   const q = {};
   try {
     if (want.length) toast('今の値を取得しています…');
@@ -1983,20 +2009,30 @@ $('btnVoiceTest').addEventListener('click', async () => {
     for (const c of want) q[c] = await D.peekQuote(c);
   } finally { voiceTesting = false; }
   // 東証の取引時間中なら今の値（〜ています）、それ以外は直近の終値（〜ました）として読む
-  const ok = await announce(['am', 'lunch', 'pm'].includes(M.marketPhase(Date.now(), 'JP').code) ? 'now' : 'last', q['^N225'] || null, q['1306'] || null);
+  const ok = await announce(['am', 'lunch', 'pm'].includes(M.marketPhase(Date.now(), 'JP').code) ? 'now' : 'last', jpVoiceItems(q));
   if (ok === null && want.length) toast('今の値を取得できませんでした。通信の状態を確認してください');
-  else if (!want.length) toast('読み上げる対象（日経平均・TOPIX）を選んでください');
+  else if (!want.length) toast('読む指数を選んでください');
 });
 $('btnVoiceTestUS').addEventListener('click', async () => {
   unlockVoice();
   primeSpeech(true);
   if (isVoicePlaying() || isSpeaking()) { stopVoice(); stopSpeech(); return; }
-  if (voiceBusy || spkActive) return;
-  // 保存済みの値（ティッカー・指数ボードと共有）で読む（通信しない）
+  if (voiceBusy || spkActive || voiceTesting) return;
+  const want = chipValues('voiceUSIdx', VOICE_US_IDX);
+  if (!want.length) { toast('読む指数を選んでください'); return; }
+  // 保存済みの値（ティッカー・指数ボードと共有）で読む。まだデータの無い指数（登録していない指数など）だけ取りに行く
   const q = {};
-  for (const c of US_VOICE) q[c] = await D.peekQuote(c);
-  const v = { dow: q['^DJI'], sp: q['^GSPC'], nas: q['^IXIC'] };
-  if (await announceUS(v) === null) toast('NYダウ・S&P500・ナスダックの値がまだありません');
+  voiceTesting = true;
+  try {
+    for (const c of want) q[c] = await D.peekQuote(c);
+    const miss = want.filter((c) => !q[c]);
+    if (miss.length) {
+      toast('値を取得しています…');
+      try { await D.refreshNow(miss, 30e3); } catch { /* 取れなければ読める分だけ */ }
+      for (const c of miss) q[c] = await D.peekQuote(c);
+    }
+  } finally { voiceTesting = false; }
+  if (await announceUS(usVoiceItems(q)) === null) toast('選んだ指数の値を取得できませんでした。通信の状態を確認してください');
 });
 $('selAlertSec').addEventListener('change', (e) => { settings.alertSec = Number(e.target.value) || DEFAULTS.alertSec; save(KEY.settings, settings); });
 
@@ -2017,7 +2053,7 @@ function spkUnit(code) {
   return 'pct';
 }
 function spkSave() { save(KEY.settings, settings); }
-function spkCountText() { $('spkCount').textContent = String(spkCodes().length); }
+function spkCountText() { $('spkCount').textContent = String(spkCodes().length); $('spkMax').textContent = String(SPK_MAX); }
 function fillSpk() {
   const k = settings.spk;
   $('chkSpkOn').checked = k.on;
@@ -3366,7 +3402,8 @@ setInterval(checkUpdate, 5 * 60e3); // 5分ごとに見て、前回の確認か�
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ---------------- 保存領域の掃除 ---------------- */
-D.setRegistered(() => list.map((x) => x.code));
+// 保存データの掃除で残す銘柄：登録銘柄と、読み上げで選んでいる指数（登録していなくても、毎回10年分を取り直さないように）
+D.setRegistered(() => [...list.map((x) => x.code), ...settings.voiceJPIdx, ...settings.voiceUSIdx]);
 const MAINT_KEY = 'tm.maint.v1';
 async function runMaintenance() {
   try {

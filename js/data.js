@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222090635';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261222090635';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222094400';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261222094400';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -663,23 +663,30 @@ export async function maintain({ aggressive = false } = {}) {
   const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
   if (!keys.length) return { removed: 0, total: 0 };
   const stamps = new Map();
-  const ikeys = (await idb('readonly', (s) => s.getAllKeys(), 'index')) || [];
-  const ivals = (await idb('readonly', (s) => s.getAll(), 'index')) || [];
-  ikeys.forEach((k, i) => stamps.set(k, stampOf(ivals[i])));
+  const ikeys = await idb('readonly', (s) => s.getAllKeys(), 'index');
+  const ivals = await idb('readonly', (s) => s.getAll(), 'index');
+  // 目次（最後に使った日時）を読めなかったとき（保存領域が混んでいて3秒で打ち切った など）は、日時で消す判断をしない。
+  // 読めないまま「日時0」として扱うと、登録していない指数（読み上げ・ティッカーで使うもの）を古いと誤って消し、10年分を取り直してしまうため
+  const stampsOk = Array.isArray(ikeys) && Array.isArray(ivals) && ikeys.length === ivals.length;
+  if (stampsOk) ikeys.forEach((k, i) => stamps.set(k, stampOf(ivals[i])));
   const reg = new Set(registered());
   const now = Date.now();
   const drop = [];
   const keepers = [];
+  const fix = []; // 目次に日時が無いデータ（目次の書き込みが間に合わなかった など）：今の日時を書いておき、今回は消さない
   for (const k of keys) {
     const [code, kind, extra] = String(k).split('|');
-    const at = stamps.get(k) || 0;
     if (extra !== undefined || code === 'demo' || (kind !== 'base' && kind !== '5m')) { drop.push(k); continue; } // 旧形式・デモ
+    if (!stampsOk) { if (aggressive && !reg.has(code)) drop.push(k); continue; } // 日時が分からない：いっぱいのときの、登録外の削除だけ
+    if (!stamps.has(k)) { fix.push(k); keepers.push([k, now]); continue; }
+    const at = stamps.get(k) || 0;
     if (kind === '5m' && now - at > KEEP_5M_MS) { drop.push(k); continue; }
     if (!reg.has(code) && (aggressive || now - at > KEEP_REMOVED_MS)) { drop.push(k); continue; }
     keepers.push([k, at]);
   }
+  for (const k of fix) await idb('readwrite', (s) => s.put({ t: now, s: 0 }, k), 'index');
   const limit = aggressive ? Math.floor(MAX_ENTRIES * 0.8) : MAX_ENTRIES;
-  if (keepers.length > limit) {
+  if (stampsOk && keepers.length > limit) {
     keepers.sort((a, b) => a[1] - b[1]);
     drop.push(...keepers.slice(0, keepers.length - limit).map(([k]) => k));
   }

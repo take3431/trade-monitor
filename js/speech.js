@@ -125,12 +125,18 @@ export function speechErrorText(err) {
 // 円：小数は四捨五入（指数の小数まで読むと長く聞き取りにくい）。3桁ごとの区切りは付けたまま（「6万123」と読まれる）
 const yen = (v) => `${Math.round(Math.abs(v)).toLocaleString('ja-JP')}円`;
 // パーセント：小数2桁まで。末尾の0は読まない（1.20 → 1.2、2.00 → 2）
-const pctText = (v) => `${Number(Math.abs(v).toFixed(2))}パーセント`;
+// （30以上は整数。用意した声と同じ）
+const pctText = (v) => (Math.abs(v) >= 29.95 ? `${Math.round(Math.abs(v))}パーセント` : `${Number(Math.abs(v).toFixed(2))}パーセント`);
+// 前日比率だけを読む指数の名前（voice.js の IDX_HEAD と同じ）
+const IDX_NAME = {
+  1306: 'TOPIX', 2516: 'グロース250',
+  '^GSPC': 'S&P500', '^IXIC': 'ナスダック総合指数', '^NDX': 'ナスダック100', '^SOX': 'SOX指数', '^RUT': 'ラッセル2000', '^VIX': 'VIX指数',
+};
 const moved = (v) => (v > 0 ? '上がりました' : '下がりました');
 
 /* which：'am'（前場の終了）／'pm'（大引け）／'now'（試聴・取引中：今の値）／'last'（試聴・取引時間外：直近の終値）
-   n225：日経平均の { price, chg, pct } ／ topix：TOPIX（連動ETF）の { pct }（どちらも null なら読まない） */
-export function closeSentences(which, { n225 = null, topix = null } = {}) {
+   n225：日経平均の { price, chg, pct } ／ idx：[{ code, q }]（TOPIX（連動ETF）など。前日比率だけ） */
+export function closeSentences(which, { n225 = null, idx = [] } = {}) {
   const now = which === 'now';
   const out = [now || which === 'last' ? '' : which === 'am' ? '前場の取引が終わりました。' : '本日の取引が終わりました。'];
   const verb = (v) => (now ? (v > 0 ? '上がっています' : '下がっています') : moved(v));
@@ -143,9 +149,11 @@ export function closeSentences(which, { n225 = null, topix = null } = {}) {
     else if (chg === 0 && Math.abs(n225.pct) < 0.005) out.push(same);
     else out.push(`前日比${chg >= 0 ? 'プラス' : 'マイナス'}${yen(chg)}、${pctText(n225.pct)}${verb(n225.pct || chg)}。`);
   }
-  if (topix && topix.pct != null) {
-    if (Math.abs(topix.pct) < 0.005) out.push(`TOPIXは、${same}`);
-    else out.push(`TOPIXは、${pctText(topix.pct)}${verb(topix.pct)}。`); // 用意した声（voice.js）と同じ言い方
+  for (const { code, q } of idx) {
+    const name = IDX_NAME[code];
+    if (!name || !q || q.pct == null) continue;
+    if (Math.abs(q.pct) < 0.005) out.push(`${name}は、${same}`);
+    else out.push(`${name}は、${pctText(q.pct)}${verb(q.pct)}。`); // 用意した声（voice.js）と同じ言い方
   }
   return out.length > 1 ? out.filter(Boolean) : [];
 }
@@ -162,12 +170,13 @@ const moveText = (q, money, now) => {
   const d = q.pct || q.chg;
   return `前日比${d >= 0 ? 'プラス' : 'マイナス'}${money(q.chg)}、${pctText(q.pct)}${now ? (d > 0 ? '上がっています' : '下がっています') : moved(d)}。`;
 };
-/* 米国市場の指数（用意した声が使えないときに、端末の音声合成で読む文）。dow：{ price, chg, pct } ／ sp・nas：{ pct } */
-export function usSentences({ dow = null, sp = null, nas = null } = {}) {
+/* 米国市場の指数（用意した声が使えないときに、端末の音声合成で読む文）。dow：{ price, chg, pct } ／ idx：[{ code, q }]（前日比率だけ） */
+export function usSentences({ dow = null, idx = [] } = {}) {
   const out = [];
   if (dow && dow.price != null) out.push(`ニューヨークダウは、${usd(dow.price, true)}。`, moveText(dow, (v) => usd(v, true), false));
-  for (const [q, head] of [[sp, 'S&P500は、'], [nas, 'ナスダックは、']]) {
-    if (!q || q.pct == null) continue;
+  for (const { code, q } of idx) {
+    const head = IDX_NAME[code] && `${IDX_NAME[code]}は、`;
+    if (!head || !q || q.pct == null) continue;
     out.push(Math.abs(q.pct) < 0.005 ? `${head}前日と変わりませんでした。` : `${head}${pctText(q.pct)}${moved(q.pct)}。`);
   }
   const body = out.filter(Boolean);
