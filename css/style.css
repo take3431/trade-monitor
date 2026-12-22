@@ -383,8 +383,32 @@ body.locked > *:not(#gate):not(svg) { visibility: hidden; }
 .spk-times input { height: 2.2rem; width: 7rem; padding: 0 .3rem; border-radius: 7px; border: 1px solid var(--border2); background: var(--bg); color: inherit; font: inherit; }
 .spk-dows { display: inline-flex; flex-wrap: wrap; gap: .2rem .7rem; }
 .spk-dows label { display: inline-flex; align-items: center; gap: .2rem; }
-#btnSpkPick { white-space: nowrap; }
-#btnSpkPick[aria-pressed="true"], #btnAlertMode[aria-pressed="true"], #btnOvChart[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); box-shadow: 0 0 0 1px var(--accent); }
+/* 読む銘柄を選ぶボタン：色付きで目立たせ、選んだ数をバッジで出す。押している間（選ぶ画面）は塗りつぶし */
+#btnSpkPick {
+  white-space: nowrap; height: 2.5rem; padding: 0 .55rem 0 .8rem; font-weight: 700; font-size: .9rem;
+  border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface2));
+}
+#btnSpkPick .spk-badge {
+  display: inline-block; min-width: 3.2em; padding: .12rem .5rem; border-radius: 999px; text-align: center;
+  background: var(--accent); color: var(--accent-text); font-size: .8rem; font-variant-numeric: tabular-nums;
+}
+#btnSpkPick[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+#btnSpkPick[aria-pressed="true"] .spk-badge { background: var(--accent-text); color: var(--accent); }
+/* 読み上げる指数を選ぶボタン（押すと色が付く） */
+.idx-pick { display: flex; align-items: flex-start; gap: .6rem; margin: .1rem 0 .7rem; font-size: .85rem; }
+.idx-pick.off { opacity: .45; }
+.idx-lbl { flex: none; color: var(--muted); padding-top: .35rem; white-space: nowrap; }
+.idx-chips { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; margin-left: auto; }
+.idx-chip { position: relative; display: inline-flex; cursor: pointer; }
+.idx-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.idx-chip span {
+  display: inline-flex; align-items: center; height: 2rem; padding: 0 .7rem; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--border2); background: var(--surface2); color: var(--muted); font-size: .8rem; transition: background .12s, color .12s;
+}
+.idx-chip input:checked + span { border-color: var(--accent); background: var(--accent); color: var(--accent-text); font-weight: 700; }
+.idx-chip input:checked + span::before { content: '✓'; margin-right: .25rem; font-size: .75rem; }
+.idx-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+#btnAlertMode[aria-pressed="true"], #btnOvChart[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); box-shadow: 0 0 0 1px var(--accent); }
 .c-price { width: 6.5rem; font-variant-numeric: tabular-nums; }
 .c-target { width: 10rem; }
 .c-alert { width: 5.5rem; text-align: center; }
@@ -858,7 +882,8 @@ body:not(.in-settings) .topbar .brand { display: none; }
   .panel .row { font-size: .8rem; gap: .45rem; }
   #transferSection .row { flex-wrap: wrap; }
   #transferSection .btn { white-space: nowrap; }
-  #btnSpkPick { font-size: .75rem; padding: 0 .5rem; min-width: 0; }
+  #btnSpkPick { font-size: .8rem; padding: 0 .4rem 0 .55rem; min-width: 0; gap: .3rem; }
+  #btnSpkPick .ico { display: none; }
 }
 /* 登録銘柄が多いとき（200銘柄超）：見えている所から遠い行は出さず、その分の高さを上下の空き行で埋める（js/app.js の lwApply） */
 #listBody tr.far { display: none; }

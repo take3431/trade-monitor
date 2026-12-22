@@ -23,6 +23,10 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
     続けて読んだ文（例：「5万1千500円。」「0.62パーセント上がりました。」）を合成して、その部分だけを切り出す。
     文の途中の抑揚のまま切り出すので、つないだときに読点や文の終わりのような切れ目が入らない
   ・数字が細かく区切られて読まれる所（「ろく／にーパーセント」「じゅう／にまん」）は、ひとつのまとまり（アクセント句）にまとめる
+  ・続けて読む部品どうし（「ごまんいっせん」＋「じゅうよえん」、「れいてんろくにーパーセント」＋「上がりました」）は、
+    切り出した所の前後を少し（各4ms）重ねて作り、アプリでは間を空けずに重ねてつなぐ（つなぎ目で声が途切れない）
+  ・「X万Y千」のあとに続く「Z円」「Zドル」は、文の途中の読み方の部品（yc・dc）を使う。
+    「5万1千Z円。」を続けて合成して、「Z円」の部分だけを切り出したもの（文の始めの読み方だと、つなぎ目で詰まって聞こえる）
   ・前後の無音は、弱い子音（「す」「ふ」など）を削らないよう控えめに削る
   ・部品ごとの音量（実効値）をそろえる（つないだときに声の大きさが揺れない）
   ・24kHz（VOICEVOX の声の標本化周波数）・48kbps の MP3
@@ -32,7 +36,9 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
   k{X}_{Y}.mp3   X万Y千（続きあり）。X=0〜19、Y=0〜9（0_0 は無し）  例：k5_1 =「ごまんいっせん」、k0_1 =「せん」
   ky{X}_{Y}.mp3  X万Y千円（下3桁が0のとき）                          例：ky5_0 =「ごまんえん。」
   y{Z}.mp3       Z円（0〜999）                                       例：y234 =「にひゃくさんじゅうよえん。」
-  q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで。「.」は「_」）
+  yc{Z}.mp3      Z円（1〜999。X万Y千のあとに続けて読む形）            例：yc14 =（ごまんいっせん）「じゅうよえん。」
+  dc{Z}.mp3      Zドル（1〜999。X万Y千のあとに続けて読む形）
+  q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで、30〜99 は整数。「.」は「_」）
                                                                      例：q0_62 =「れいてんろくにーパーセント」
 """
 import json
@@ -71,11 +77,16 @@ PHRASES = {
     'same_past': '前日と変わりませんでした。',
     'same_now': '前日と変わらずです。',
     'topix': 'トピックスは、',
+    'g250': 'グロース250は、',
     # 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
     'us_intro': '米国市場の終値をお知らせします。',
     'us_dow': 'ニューヨークダウは、',
     'us_sp': 'エスアンドピーゴヒャクは、',
-    'us_nasdaq': 'ナスダックは、',
+    'us_nasdaq': 'ナスダック総合指数は、',
+    'us_ndx': 'ナスダック100は、',
+    'us_sox': 'ソックス指数は、',
+    'us_rut': 'ラッセル2000は、',
+    'us_vix': 'ビックス指数は、',
     # 個別株
     'st_intro': '登録銘柄の値動きをお知らせします。',
 }
@@ -92,6 +103,8 @@ def pct_key(v):
 #   範囲 'all'：全体 ／ 'head'：最後の句（例の「500円」「上がりました」）より前 ／ 'tail'：「上がりました」などの句から後ろ
 #   まとめ方 'num'：万・千・「〜てん」までをそれぞれ1つのアクセント句に、残りの数字も1つに
 VERB_CTX = '0.5パーセント'
+CONT_HEAD = '5万1千'   # yc・dc（続けて読む下3桁）を切り出すときの前の部分
+XF = 0.008             # 続けて読む部品どうしを重ねる長さ（秒）。voice.js の XF と同じ
 
 
 def clips():
@@ -110,6 +123,8 @@ def clips():
             out[f'ky{x}_{y}'] = (head + '円。', 'all', 'num')
     for z in range(0, 1000):
         out[f'y{z}'] = (f'{z}円。', 'all', None)
+    for z in range(1, 1000):   # X万Y千のあとに続く形（下3桁）。「5万1千Z円。」から「Z円」を切り出す
+        out[f'yc{z}'] = ((CONT_HEAD, f'{z}円。'), 'tail', 'cont')
     seen = set()
     for i in range(0, 1000):           # 0.00〜9.99
         seen.add(pct_key(i / 100))
@@ -117,9 +132,13 @@ def clips():
         seen.add(pct_key(i / 10))
     for s in sorted(seen, key=float):
         out['q' + s.replace('.', '_')] = (f'{s}パーセント上がりました。', 'head', 'num')
+    for i in range(30, 100):           # 30〜99（整数）
+        out[f'q{i}'] = (f'{i}パーセント上がりました。', 'head', 'num')
     # 米ドル：Z ドル（0〜999）、X万Y千ドル（下3桁が0のとき）、小数のドル（0.01〜9.99 は小数2桁、10.0〜99.9 は小数1桁）
     for z in range(0, 1000):
         out[f'd{z}'] = (f'{z}ドル。', 'all', None)
+    for z in range(1, 1000):
+        out[f'dc{z}'] = ((CONT_HEAD, f'{z}ドル。'), 'tail', 'cont')
     for x in range(0, 20):
         for y in range(0, 10):
             if x == 0 and y == 0:
@@ -226,8 +245,9 @@ def names():
     return out
 
 
-def trim(x, sr):
-    """前後の無音を削る。弱い子音を残すため、しきい値は低め・余白は前20ms・後40ms"""
+def trim(x, sr, cut_start=False, cut_end=False):
+    """前後の無音を削る。弱い子音を残すため、しきい値は低め・余白は前20ms・後40ms。
+    切り出した側（cut_start・cut_end）は、つなぐときに重ねるので、削らず・音量の変化も付け直さない"""
     a = np.abs(x)
     win = int(sr * 0.01)
     env = np.convolve(a, np.ones(win) / win, mode='same')
@@ -235,14 +255,16 @@ def trim(x, sr):
     idx = np.where(env > th)[0]
     if not len(idx):
         return x
-    s = max(0, idx[0] - int(sr * 0.02))
-    e = min(len(x), idx[-1] + int(sr * 0.04))
+    s = 0 if cut_start else max(0, idx[0] - int(sr * 0.02))
+    e = len(x) if cut_end else min(len(x), idx[-1] + int(sr * 0.04))
     y = x[s:e].copy()
     f = min(len(y) // 4, int(sr * 0.006))
     if f:
         ramp = np.linspace(0, 1, f)
-        y[:f] *= ramp
-        y[-f:] *= ramp[::-1]
+        if not cut_start:
+            y[:f] *= ramp
+        if not cut_end:
+            y[-f:] *= ramp[::-1]
     return y
 
 
@@ -326,9 +348,18 @@ def render(item):
     name, spec = item
     text, part, how = spec[:3]
     bitrate = spec[3] if len(spec) > 3 else BITRATE
-    aps = syn.create_accent_phrases(text, STYLE)
-    if how == 'num':
-        aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
+    if how == 'cont':
+        # 前の部分（「5万1千」）と続きの部分（「Z円。」）の句を並べ、全体で抑揚・長さを付け直して、続きの部分を切り出す
+        head = merge_num(syn.create_accent_phrases(text[0], STYLE))
+        for p in head:
+            p.pause_mora = None
+        tail = syn.create_accent_phrases(text[1], STYLE)
+        aps = syn.replace_mora_data(head + tail, STYLE)
+        cut_at = len(head)
+    else:
+        aps = syn.create_accent_phrases(text, STYLE)
+        if how == 'num':
+            aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
     for p in aps:
         scale(p, 1 / SPEED)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
     q = AudioQuery.from_accent_phrases(aps)
@@ -342,17 +373,21 @@ def render(item):
         x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
     if part != 'all':
         # 切り出す位置：「500円」や「上がりました」の句の始まり
-        cut = next(i for i, p in enumerate(aps) if (is_tail(p) if part == 'tail' or text.endswith('ました。') else ptext(p) == 'ゴヒャクエン'))
+        if how == 'cont':
+            cut = cut_at
+        else:
+            cut = next(i for i, p in enumerate(aps) if (is_tail(p) if part == 'tail' or text.endswith('ました。') else ptext(p) == 'ゴヒャクエン'))
         f = frames(q.pre_phoneme_length) + sum(sum(mora_frames(m) for m in p.moras) + frames(pause_len(p)) for p in aps[:cut])
         at = f * 256
-        fade = int(sr * 0.008)
+        # 切り出す所の前後 XF/2 ずつを、だんだん小さく（大きく）して残す。アプリでは XF だけ重ねてつなぐ
+        fade = int(sr * XF)
         if part == 'head':
-            x = x[:at].copy()
+            x = x[:at + fade // 2].copy()
             x[-fade:] *= np.linspace(1, 0, fade)
         else:
-            x = x[at:].copy()
+            x = x[at - fade // 2:].copy()
             x[:fade] *= np.linspace(0, 1, fade)
-    x = trim(x, sr)
+    x = trim(x, sr, cut_start=part == 'tail', cut_end=part == 'head')
     # 声の大きさをそろえる：声のある部分の実効値を一定に。ピークは 0.95 まで
     voiced = x[np.abs(x) > np.abs(x).max() * 0.05]
     rms = np.sqrt(np.mean(voiced ** 2)) if len(voiced) else 1

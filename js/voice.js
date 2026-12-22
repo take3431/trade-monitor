@@ -8,13 +8,16 @@
    声：VOICEVOX:No.7（アナウンス）。通信：部品はこのサイトのファイル（1回の読み上げで10個ほど、各5〜10KB）。株価の通信は増えない。一度読んだ部品は覚えておく */
 
 // 部品の版。部品を作り直したときだけ上げる（アプリの更新のたびに部品を読み直さず、ブラウザの保存分を使う）
-const CLIP_VER = '5';
+const CLIP_VER = '6';
 const SR = 24000;            // 部品・再生の標本化周波数（tools/gen-voice.py の SR と同じ）
-const GAP = { s: 0.06, m: 0.2, l: 0.45 }; // 句の間・読点・句点の間（秒）。部品どうしは、間を指定しなければ0.02秒でつなぐ
+const GAP = { s: 0.15, m: 0.25, l: 0.45 }; // 読点（「〜は、」のあと）・読点（金額と率の間）・句点の間（秒）
+// 間を指定しない部品どうし（「ごまんいっせん」＋「じゅうよえん」、「〜パーセント」＋「上がりました」）は、続けて読んだ声から
+// 切り出した部品なので、間を空けずに XF 秒だけ重ねてつなぐ（tools/gen-voice.py の XF と同じ。つなぎ目で声が途切れない）
+const XF = 0.008;
 
 /* ---------------- 読む部品の並びを作る ----------------
    数字は「ひと息で読むまとまり」ごとの部品（tools/gen-voice.py）：
-   51,234円 → k5_1「ごまんいっせん」＋ y234「にひゃくさんじゅうよえん」、0.62% → q0_62「れいてんろくにーパーセント」 */
+   51,234円 → k5_1「ごまんいっせん」＋ yc234「にひゃくさんじゅうよえん」（続けて読む形）、0.62% → q0_62「れいてんろくにーパーセント」 */
 // 0〜199,999円 → 部品（それより大きいときは null）
 function yenTokens(n) {
   n = Math.round(Math.abs(n));
@@ -22,22 +25,37 @@ function yenTokens(n) {
   if (x >= 20) return null;
   if (!x && !y) return [`y${z}`];
   if (!z) return [`ky${x}_${y}`];
-  return [`k${x}_${y}`, `y${z}`];
+  return [`k${x}_${y}`, `yc${z}`];
 }
-// パーセント → 部品（10未満は小数2桁、10以上は小数1桁まで。末尾の0は読まない。30以上は null）
+// パーセント → 部品（10未満は小数2桁、10以上は小数1桁、30以上は整数まで。末尾の0は読まない。100近く以上は null）
 function pctToken(v) {
   v = Math.abs(v);
   let s = v.toFixed(2);
-  if (Number(s) >= 10) { s = v.toFixed(1); if (Number(s) >= 30) return null; }
+  if (Number(s) >= 10) s = v.toFixed(1);
+  if (Number(s) >= 29.95) { const n = Math.round(v); return n <= 99 ? `q${n}` : null; }
   if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
   return `q${s.replace('.', '_')}`;
 }
 
+/* 指数の名前の部品（前日比率だけを読む指数。「トピックスは、」など） */
+const IDX_HEAD = {
+  1306: 'p_topix', 2516: 'p_g250',
+  '^GSPC': 'p_us_sp', '^IXIC': 'p_us_nasdaq', '^NDX': 'p_us_ndx', '^SOX': 'p_us_sox', '^RUT': 'p_us_rut', '^VIX': 'p_us_vix',
+};
+// 前日比率だけの1文：「トピックスは、れいてんごパーセント上がりました。」。読めない値（100%近く以上）は読まない（[]）
+function pctLine(head, q, now) {
+  if (!head || !q || q.pct == null) return [];
+  if (Math.abs(q.pct) < 0.005) return [head, GAP.s, now ? 'p_same_now' : 'p_same_past', GAP.l];
+  const p = pctToken(q.pct);
+  if (!p) return [];
+  return [head, GAP.s, p, q.pct > 0 ? (now ? 'p_up_now' : 'p_up_past') : (now ? 'p_down_now' : 'p_down_past'), GAP.l];
+}
+
 /* which：'am'（前場の終了）／'pm'（大引け）／'now'（試聴・取引中）／'last'（試聴・取引時間外）
-   n225：{ price, chg, pct } ／ topix：{ pct }。読めない値（大きすぎる など）があれば null
+   n225：{ price, chg, pct } ／ idx：[{ code, q }]（TOPIX・グロース250 など。前日比率だけ読む）。日経平均の値が読めなければ null
    例：「本日の取引が終わりました。本日の日経平均終値は、ごまんいっせんにひゃくさんじゅうよえん。
         前日比プラス、さんびゃくじゅうえん、れいてんろくにーパーセント上がりました。トピックスは、れいてんぜろさんパーセント下がりました。」 */
-export function voicePlan(which, { n225 = null, topix = null } = {}) {
+export function voicePlan(which, { n225 = null, idx = [] } = {}) {
   const now = which === 'now';
   const up = (v) => (v > 0 ? (now ? 'p_up_now' : 'p_up_past') : (now ? 'p_down_now' : 'p_down_past'));
   const same = now ? 'p_same_now' : 'p_same_past';
@@ -59,21 +77,16 @@ export function voicePlan(which, { n225 = null, topix = null } = {}) {
     }
     body = true;
   }
-  if (topix && topix.pct != null) {
-    if (Math.abs(topix.pct) < 0.005) out.push('p_topix', GAP.s, same, GAP.l);
-    else {
-      const p = pctToken(topix.pct);
-      if (!p) return null;
-      out.push('p_topix', GAP.s, p, up(topix.pct), GAP.l);
-    }
-    body = true;
+  for (const { code, q } of idx) {
+    const line = pctLine(IDX_HEAD[code], q, now);
+    if (line.length) { out.push(...line); body = true; }
   }
   return body ? out : [];
 }
 
 /* ---------------- 米ドル ----------------
    100ドル以上は整数（143ドル、4万9千7百23ドル）、10〜100ドル未満は小数1桁（25.4ドル）、10ドル未満は小数2桁（0.22ドル）。
-   部品：d{Z}「Zドル」（0〜999）、kd{X}_{Y}「X万Y千ドル」、k{X}_{Y}「X万Y千」（続きあり。円と同じ部品）、dd{S}「Sドル」（小数） */
+   部品：d{Z}「Zドル」（0〜999）、dc{Z}（X万Y千に続けて読む形）、kd{X}_{Y}「X万Y千ドル」、k{X}_{Y}「X万Y千」（続きあり。円と同じ部品）、dd{S}「Sドル」（小数） */
 function dollarTokens(v, int = false) {
   v = Math.abs(v);
   if (int) v = Math.round(v);
@@ -89,7 +102,7 @@ function dollarTokens(v, int = false) {
   if (x >= 20) return null;
   if (!x && !y) return [`d${z}`];
   if (!z) return [`kd${x}_${y}`];
-  return [`k${x}_${y}`, `d${z}`];
+  return [`k${x}_${y}`, `dc${z}`];
 }
 // 値の動き（前日比・前日比率）：「前日比プラス、〇〇、〇〇パーセント上がりました」。money：金額の部品を作る関数
 function movePlan(q, money, now) {
@@ -103,10 +116,10 @@ function movePlan(q, money, now) {
 }
 
 /* 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
-   dow：{ price, chg, pct }（NYダウ。ドルで読む）／ sp・nas：{ pct }（S&P500・ナスダック総合。前日比率だけ読む。TOPIX と同じ）
+   dow：{ price, chg, pct }（NYダウ。ドルで読む）／ idx：[{ code, q }]（S&P500・ナスダック・SOX・VIX など。前日比率だけ読む。TOPIX と同じ）
    例：「米国市場の終値をお知らせします。ニューヨークダウは、よんまんきゅうせんななひゃくにじゅうさんドル。
         前日比プラス、ひゃくよんじゅうきゅうドル、れいてんさんパーセント上がりました。エスアンドピーゴヒャクは、…」 */
-export function voicePlanUS({ dow = null, sp = null, nas = null } = {}) {
+export function voicePlanUS({ dow = null, idx = [] } = {}) {
   const out = ['p_us_intro', GAP.l];
   let body = false;
   if (dow && dow.price != null) {
@@ -117,13 +130,9 @@ export function voicePlanUS({ dow = null, sp = null, nas = null } = {}) {
     out.push('p_us_dow', GAP.s, ...price, GAP.l, ...mv, ...(mv.length ? [GAP.l] : []));
     body = true;
   }
-  for (const [q, head] of [[sp, 'p_us_sp'], [nas, 'p_us_nasdaq']]) {
-    if (!q || q.pct == null) continue;
-    if (Math.abs(q.pct) < 0.005) { out.push(head, GAP.s, 'p_same_past', GAP.l); body = true; continue; }
-    const p = pctToken(q.pct);
-    if (!p) return null;
-    out.push(head, GAP.s, p, q.pct > 0 ? 'p_up_past' : 'p_down_past', GAP.l);
-    body = true;
+  for (const { code, q } of idx) {
+    const line = pctLine(IDX_HEAD[code], q, false);
+    if (line.length) { out.push(...line); body = true; }
   }
   return body ? out : [];
 }
@@ -156,7 +165,7 @@ export function voicePlanStock(code, q, { unit = 'yen', now = false } = {}) {
 export const STOCK_INTRO = ['p_st_intro', GAP.l];
 
 /* ---------------- 部品の読み込み ---------------- */
-const cache = new Map(); // 部品名 -> Float32Array（前後の無音を削ったもの）
+const cache = new Map(); // 部品名 -> { x: Float32Array, a, b }（a・b：声の始まり・終わりの位置）
 let decoder = null;
 function decodeCtx() {
   const C = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -171,26 +180,28 @@ function decode(buf) {
     if (p && p.then) p.then(res, rej);
   });
 }
-// MP3 の前後に付く無音だけを削る（部品は作るときに削ってあるので、弱い子音を削らないよう控えめに）
-function trim(x) {
+// MP3 の前後に付く無音を見つける（部品は作るときに削ってあるので、弱い子音を削らないよう控えめに）。
+// 声の始まり・終わりの位置を返し、切り取りは使うときに（前後に間を置く所は少し余白を付け、重ねてつなぐ所は付けない）
+function edges(x) {
   let max = 0;
   for (let i = 0; i < x.length; i++) max = Math.max(max, Math.abs(x[i]));
   const th = Math.max(max * 0.004, 0.0005);
   let a = 0, b = x.length - 1;
   while (a < b && Math.abs(x[a]) < th) a++;
   while (b > a && Math.abs(x[b]) < th) b--;
-  const pad = Math.round(SR * 0.012);
-  return x.slice(Math.max(0, a - pad), Math.min(x.length, b + pad));
+  return { x, a, b };
 }
+const PAD = Math.round(SR * 0.012);
+const cut = (c, padA, padB) => c.x.subarray(Math.max(0, c.a - (padA ? PAD : 0)), Math.min(c.x.length, c.b + 1 + (padB ? PAD : 0)));
 async function clip(name) {
   if (cache.has(name)) return cache.get(name);
   const r = await fetch(`voice/${name}.mp3?v=${CLIP_VER}`);
   if (!r.ok) throw new Error(`voice ${name} ${r.status}`);
   const ab = await decode(await r.arrayBuffer());
-  const x = trim(ab.getChannelData(0));
+  const c = edges(Float32Array.from(ab.getChannelData(0)));
   if (cache.size > 120) cache.delete(cache.keys().next().value);
-  cache.set(name, x);
-  return x;
+  cache.set(name, c);
+  return c;
 }
 
 /* ---------------- 読み上げの前の合図 ----------------
@@ -225,6 +236,37 @@ export function chimePcm() {
   const k = max > 0 ? 1 / max : 1;
   for (let i = 0; i < len; i++) x[i] *= k;
   return x; // 最大 1.0（声との音量のつり合いは playVoice で決める）
+}
+
+/* 部品をつなぐ：チャイム → 少し間 → 部品。数字の間（GAP）は無音。間を指定しない部品どうしは XF 秒重ねてつなぐ */
+function joinPlan(plan, parts, chime) {
+  const xf = Math.round(SR * XF);
+  const seq = []; // [音, 前と重ねる長さ]
+  for (let i = 0; i < plan.length; i++) {
+    const t = plan[i];
+    if (typeof t === 'number') { seq.push([new Float32Array(Math.round(SR * t)), 0]); continue; }
+    const joinPrev = i > 0 && typeof plan[i - 1] === 'string';
+    const joinNext = i + 1 < plan.length && typeof plan[i + 1] === 'string';
+    const x = cut(parts.get(t), !joinPrev, !joinNext);
+    seq.push([x, joinPrev ? Math.min(xf, x.length, seq[seq.length - 1][0].length) : 0]);
+  }
+  seq.push([new Float32Array(Math.round(SR * 0.2)), 0]);
+  // 声の大きさ：いちばん大きいところを 0.9 に。チャイムは声より控えめ（0.5）にする
+  let vmax = 0;
+  for (const [x] of seq) for (let i = 0; i < x.length; i++) vmax = Math.max(vmax, Math.abs(x[i]));
+  const vk = vmax > 0 ? 0.9 / vmax : 1;
+  const head = chime ? chimePcm() : null;
+  const gap = chime ? Math.round(SR * 0.3) : 0;
+  const total = (head ? head.length + gap : 0) + seq.reduce((s, [x, ov]) => s + x.length - ov, 0);
+  const pcm = new Float32Array(total);
+  let o = 0;
+  if (head) { for (let i = 0; i < head.length; i++) pcm[i] = head[i] * 0.5; o = head.length + gap; }
+  for (const [x, ov] of seq) {
+    o -= ov;
+    for (let i = 0; i < x.length; i++) pcm[o + i] += x[i] * vk;
+    o += x.length;
+  }
+  return pcm;
 }
 
 /* ---------------- WAV にして audio 要素で再生 ---------------- */
@@ -272,26 +314,8 @@ export async function playVoice(plan, { chime = true } = {}) {
     const loaded = await Promise.all(names.map(clip));
     parts = new Map(names.map((n, i) => [n, loaded[i]]));
   } catch { return { ok: false, error: 'unavailable' }; }
-  // つなぐ：チャイム → 少し間 → 部品（部品の間は短く、読点・句点では長く）
-  const seq = [];
-  let prevClip = false;
-  for (const t of plan) {
-    if (typeof t === 'number') { seq.push(new Float32Array(Math.round(SR * t))); prevClip = false; continue; }
-    if (prevClip) seq.push(new Float32Array(Math.round(SR * 0.02)));
-    seq.push(parts.get(t));
-    prevClip = true;
-  }
-  seq.push(new Float32Array(Math.round(SR * 0.2)));
-  // 声の大きさ：いちばん大きいところを 0.9 に。チャイムは声より控えめ（0.5）にする
-  let vmax = 0;
-  for (const x of seq) for (let i = 0; i < x.length; i++) vmax = Math.max(vmax, Math.abs(x[i]));
-  const vk = vmax > 0 ? 0.9 / vmax : 1;
-  const head = chime ? [chimePcm().map((v) => v * 0.5), new Float32Array(Math.round(SR * 0.3))] : [];
-  const all = [...head, ...seq.map((x) => x.map((v) => v * vk))];
-  const total = all.reduce((s, x) => s + x.length, 0);
-  const pcm = new Float32Array(total);
-  let o = 0;
-  for (const x of all) { pcm.set(x, o); o += x.length; }
+  const pcm = joinPlan(plan, parts, chime);
+  const total = pcm.length;
 
   const a = getPlayer();
   const url = URL.createObjectURL(wav(pcm));
