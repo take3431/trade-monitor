@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261221200051';
-import * as D from './data.js?v=20261221200051';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261221200051';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261221200051';
-import { Rotator } from './ticker.js?v=20261221200051';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261221200051';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261221200051';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261221200051';
+import * as M from './market.js?v=20261222083559';
+import * as D from './data.js?v=20261222083559';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222083559';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222083559';
+import { Rotator } from './ticker.js?v=20261222083559';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222083559';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222083559';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222083559';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -381,6 +381,7 @@ function applyData() {
     // まとめて取得の対象：この先表示される20銘柄（表示中の銘柄を含む）
     upcoming: () => [st.code, ...upcomingFrom(20)].filter(Boolean),
     tickerCodes: feedCodes,
+    alertCodes: () => list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code),
   });
   updateTicker();
 }
