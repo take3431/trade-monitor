@@ -1732,7 +1732,7 @@ const listRendered = { sig: '', gen: 0, done: true };
 /* 登録銘柄が多いとき（LW_MIN 銘柄を超えるとき）の表：行はすべて置いたまま、見えている所から遠い行は出さず（far）、
    その分の高さを上下の空き行（lwTop・lwBot）で埋める。設定画面を開く・アラート設定や全銘柄一覧に切り替えるたびに、
    999行すべての配置を計算し直して画面が重くならないように。並び替え・アラート・読み上げの操作は、今までどおりすべての行が対象 */
-const LW_MIN = 200, LW_PAD = 30; // 見えている行の前後に出しておく行数
+const LW_MIN = 100, LW_PAD = 30; // 見えている行の前後に出しておく行数
 const lw = { on: false, a: 0, b: 0, h: 44, shown: new Set(), raf: 0 };
 function lwReset(on, first) {
   lw.on = on;
@@ -2195,7 +2195,7 @@ initAlertCards($('alertStack'));
 (async () => { for (const x of list) if (x.alertOn) await ensureQuote(x.code); })();
 
 /* ---------------- 全銘柄一覧（タイル表示） ----------------
-   保存済みのデータから現在値・前日比を並べる（この画面のための通信はしない）。
+   保存済みのデータから現在値・前日比を並べる。開いたときだけ、古くなった銘柄をまとめて最新にする（ovRefresh。10分に1回・最大100銘柄）。
    表示中に新しい株価が届いたタイルは、その場で書き換える。 */
 let overviewMode = false;
 let ovSort = 'list';
@@ -2227,7 +2227,7 @@ function ovRefresh() {
   const now = Date.now();
   if (DEMO || now - ovRefreshAt < 10 * 60e3) return;
   ovRefreshAt = now;
-  D.refreshBatch(list.map((x) => x.code), { max: 100 }).catch(() => {});
+  D.refreshBatch(list.map((x) => x.code), { max: 100, bg: true }).catch(() => {});
 }
 $('btnOvChart').addEventListener('click', () => {
   ovCharts = !ovCharts;

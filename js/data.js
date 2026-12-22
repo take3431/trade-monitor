@@ -485,7 +485,8 @@ function fetchYahoo(path, ctx = {}, check = (j) => j && j.chart) {
     launch();
     // 遅いときは次の経路も並行して試す。ただし表示中の銘柄で、まだ何も表示できるデータが無いときだけ、かつ予備の経路が最近うまくいっている場合だけ
     // （保存済みのデータを表示できている更新・先読み・裏の取り込みは待てるので、同じデータを2回取らない）
-    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && ctx.urgent && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
+    // 回数制限を受けた・全体を止めている・通信を控えている間は並行して送らない（失敗が続く相手に同じ頼みを重ねない）
+    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && ctx.urgent && !hit429 && !cooling() && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
   });
 }
 
@@ -657,7 +658,8 @@ export async function clearCache() {
 let registered = () => [];
 export function setRegistered(fn) { registered = fn; }
 const KEEP_REMOVED_MS = 30 * 86400e3;
-const KEEP_5M_MS = 3 * 86400e3;
+// 5分足は、連休・年末年始（最長で約1週間の休み）のあとも残しておく（3日で消すと、休み明けの取引開始前に表示しただけで取り直していた）
+const KEEP_5M_MS = 10 * 86400e3;
 const MAX_ENTRIES = 2200; // 999銘柄の日足＋5分足が収まる数
 export async function maintain({ aggressive = false } = {}) {
   const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
@@ -1426,8 +1428,10 @@ export async function refreshNow(codes, maxAgeMs = 30e3) {
    有効時間内の銘柄・10年分が要る銘柄・今日データなし／失敗続きの銘柄は取らない（ほかで取っている途中の銘柄も）。
    当日の始値はまとめて取れないので、最初の1分の値で近似する（20銘柄で1回。約1か月後の補正で正確な値に直す）。
    まとめて直せなかった銘柄は、表示するときにいつもの方法で取る。通信した回数を返す */
-export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100 } = {}) {
-  if (wiped || cfg.demo || !isLeader() || isOffline() || cooling() || budgetStatus().over) return 0;
+export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100, bg = false } = {}) {
+  // bg：急がない更新（全銘柄一覧を開いたとき）。裏での取得の枠（290回）を使い切ったら取らない（表示用の70回を残す）
+  const capped = () => budgetStatus().over || (bg && budgetStatus().used >= WARM_CAP);
+  if (wiped || cfg.demo || !isLeader() || isOffline() || cooling() || capped()) return 0;
   const now = Date.now();
   const todo = [];
   for (const c of codes) {
@@ -1441,6 +1445,7 @@ export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100 } = 
   }
   let n = 0;
   for (let i = 0; i < todo.length; i += BATCH_MAX) {
+    if (i && capped()) break;
     const chunk = todo.slice(i, i + BATCH_MAX);
     const p = runBatch(chunk, prio, null, true);
     for (const c of chunk) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
