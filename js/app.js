@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261222094400';
-import * as D from './data.js?v=20261222094400';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222094400';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222094400';
-import { Rotator } from './ticker.js?v=20261222094400';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222094400';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222094400';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222094400';
+import * as M from './market.js?v=20261222120911';
+import * as D from './data.js?v=20261222120911';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222120911';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222120911';
+import { Rotator } from './ticker.js?v=20261222120911';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222120911';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222120911';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222120911';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -1180,8 +1180,10 @@ async function warmTick(now) {
   const tfs = neededTfs();
   const nd = D.noDataSet(); // 1回だけ読む（銘柄ごとに保存領域を読まない）
   const ok = (code) => { const f = D.failureOf(code); return (!f || now > f.until) && !nd.has(code) && !D.gaveUpToday(code); };
-  // 上部ティッカー・指数ボードの銘柄を先に（表示が出るように）、次に自動切替の銘柄
-  const en = [...new Set([...feedCodes(), ...activeCodes()])].filter((c) => !haveData.has(c) && ok(c));
+  // 上部ティッカー・指数ボードの銘柄を先に（表示が出るように）、次に自動切替の銘柄、最後に株価アラートの銘柄
+  // （表示対象OFFでアラートだけの銘柄も、データが無いと値を確かめられないため。以前は取り込まれず、アラートが鳴らなかった）
+  const alertOnly = list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code);
+  const en = [...new Set([...feedCodes(), ...activeCodes(), ...alertOnly])].filter((c) => !haveData.has(c) && ok(c));
   if (!en.length) return;
   warmBusy = true;
   try {
@@ -1732,7 +1734,7 @@ const listRendered = { sig: '', gen: 0, done: true };
 /* 登録銘柄が多いとき（LW_MIN 銘柄を超えるとき）の表：行はすべて置いたまま、見えている所から遠い行は出さず（far）、
    その分の高さを上下の空き行（lwTop・lwBot）で埋める。設定画面を開く・アラート設定や全銘柄一覧に切り替えるたびに、
    999行すべての配置を計算し直して画面が重くならないように。並び替え・アラート・読み上げの操作は、今までどおりすべての行が対象 */
-const LW_MIN = 200, LW_PAD = 30; // 見えている行の前後に出しておく行数
+const LW_MIN = 100, LW_PAD = 30; // 見えている行の前後に出しておく行数
 const lw = { on: false, a: 0, b: 0, h: 44, shown: new Set(), raf: 0 };
 function lwReset(on, first) {
   lw.on = on;
@@ -2195,7 +2197,7 @@ initAlertCards($('alertStack'));
 (async () => { for (const x of list) if (x.alertOn) await ensureQuote(x.code); })();
 
 /* ---------------- 全銘柄一覧（タイル表示） ----------------
-   保存済みのデータから現在値・前日比を並べる（この画面のための通信はしない）。
+   保存済みのデータから現在値・前日比を並べる。開いたときだけ、古くなった銘柄をまとめて最新にする（ovRefresh。10分に1回・最大100銘柄）。
    表示中に新しい株価が届いたタイルは、その場で書き換える。 */
 let overviewMode = false;
 let ovSort = 'list';
@@ -2227,7 +2229,7 @@ function ovRefresh() {
   const now = Date.now();
   if (DEMO || now - ovRefreshAt < 10 * 60e3) return;
   ovRefreshAt = now;
-  D.refreshBatch(list.map((x) => x.code), { max: 100 }).catch(() => {});
+  D.refreshBatch(list.map((x) => x.code), { max: 100, bg: true }).catch(() => {});
 }
 $('btnOvChart').addEventListener('click', () => {
   ovCharts = !ovCharts;

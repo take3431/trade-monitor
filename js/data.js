@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222094400';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261222094400';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222120911';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261222120911';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -485,7 +485,8 @@ function fetchYahoo(path, ctx = {}, check = (j) => j && j.chart) {
     launch();
     // 遅いときは次の経路も並行して試す。ただし表示中の銘柄で、まだ何も表示できるデータが無いときだけ、かつ予備の経路が最近うまくいっている場合だけ
     // （保存済みのデータを表示できている更新・先読み・裏の取り込みは待てるので、同じデータを2回取らない）
-    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && ctx.urgent && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
+    // 回数制限を受けた・全体を止めている・通信を控えている間は並行して送らない（失敗が続く相手に同じ頼みを重ねない）
+    hedge = setTimeout(() => { if (ctx.prio === PRIO.show && ctx.urgent && !hit429 && !cooling() && order[idx] && order[idx].score >= 0.5) launch(); }, HEDGE_MS);
   });
 }
 
@@ -657,7 +658,8 @@ export async function clearCache() {
 let registered = () => [];
 export function setRegistered(fn) { registered = fn; }
 const KEEP_REMOVED_MS = 30 * 86400e3;
-const KEEP_5M_MS = 3 * 86400e3;
+// 5分足は、連休・年末年始（最長で約1週間の休み）のあとも残しておく（3日で消すと、休み明けの取引開始前に表示しただけで取り直していた）
+const KEEP_5M_MS = 10 * 86400e3;
 const MAX_ENTRIES = 2200; // 999銘柄の日足＋5分足が収まる数
 export async function maintain({ aggressive = false } = {}) {
   const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
@@ -1195,14 +1197,14 @@ async function runBatch(all, prio, loose = null, approx = false, extra = null) {
   }).catch((e) => { for (const c of codes) if (sending.get(c) === mine) sending.delete(c); done(); throw e; });
   try {
     if (!json) return new Set();
-    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen);
+    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen, extra);
   } finally {
     for (const c of codes) if (sending.get(c) === mine) sending.delete(c);
     done();
     await Promise.all(waits);
   }
 }
-async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
+async function mergeBatch(codes, json, prio, loose, now, approxOpen, extra = null) {
   const bases = new Map();
   for (const c of codes) bases.set(c, await getStored(c, 'base'));
   const results = sparkResults(json);
@@ -1213,8 +1215,9 @@ async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
     const x = results.get(ySym(c));
     const base = bases.get(c);
     if (!x || !base?.bars?.length) { leftover.add(c); continue; }
-    const m = mergeSpark(base, x, approxOpen, c, !!loose?.has(c));
-    if (m.need === 'open' && approxOpen) { needOpen.push(c); pending.push([c, x, base]); continue; }
+    const ap = approxOpen || !!extra?.has(c); // 相乗りのアラートの銘柄は、正確に取る設定でも始値を近似する（上の addAlertDue）
+    const m = mergeSpark(base, x, ap, c, !!loose?.has(c));
+    if (m.need === 'open' && ap) { needOpen.push(c); pending.push([c, x, base]); continue; }
     if (m.need === 'split') {
       // 取り直すまでの間も表示は続けられるよう、データは残したまま「要取り直し」の印を付ける
       record({ t: Date.now(), code: c, what: '株式分割・併合を検知（次の表示で10年分を取り直し）', route: '—', ok: true, ms: 0, note: '' });
@@ -1228,7 +1231,8 @@ async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
   if (needOpen.length) {
     // 始値（1日1回だけ必要）は、この先表示する銘柄の分もまとめて最大20銘柄で1回にする（通信回数を減らす）
     const today = dayKey(now);
-    for (const c of [...cfg.upcoming(), ...cfg.alertCodes()]) { // 株価アラートの銘柄の始値も、空きがあれば一緒に
+    // 株価アラートの銘柄の始値も、空きがあれば一緒に（正確に取る設定のときは、アラートの銘柄の分だけ）
+    for (const c of [...(approxOpen ? cfg.upcoming() : []), ...cfg.alertCodes()]) {
       if (needOpen.length >= BATCH_MAX) break;
       if (needOpen.includes(c) || openCache.get(`${ySym(c)}|${today}`) != null) continue;
       const b = await getStored(c, 'base');
@@ -1345,7 +1349,10 @@ async function addAlertDue(list, now = Date.now()) {
     // 表示用のメモリの控え（60件）を入れ替えない読み方をする
     const k = keyOf(c, 'base');
     const b = mem.has(k) ? mem.get(k) : await idb('readonly', (st) => st.get(k));
-    if (!b?.bars?.length || needsFull(b, c) || singleOpen(c, b, now)) continue;
+    // 当日の始値を1銘柄ずつ正確に取る設定（通信する銘柄が50以下）でも、アラートの銘柄は1銘柄ずつ取らず、ここで一緒に更新する
+    // （以前はここで外していたため、表示対象OFFでアラートだけの銘柄が、取引時間中ずっと更新されなかった）。
+    // 始値は最初の1分の値で近似し（mergeBatch。アラートの銘柄だけで最大20銘柄を1回）、約1か月後に正確な値に直す
+    if (!b?.bars?.length || needsFull(b, c)) continue;
     // 近似の始値を取る決まり（最初の1分・5分・15分の値）で、今日の始値がまだ無い銘柄は入れない（始値のための通信を増やさない）。
     // 始値は、ほかの銘柄の始値を取るときに一緒に取る（mergeBatch）
     if (cfg.approxOpen && cfg.openMode !== 'prev' && !hasTodayBar(b) && openCache.get(`${ySym(c)}|${dayKey(now)}`) == null) continue;
@@ -1426,8 +1433,10 @@ export async function refreshNow(codes, maxAgeMs = 30e3) {
    有効時間内の銘柄・10年分が要る銘柄・今日データなし／失敗続きの銘柄は取らない（ほかで取っている途中の銘柄も）。
    当日の始値はまとめて取れないので、最初の1分の値で近似する（20銘柄で1回。約1か月後の補正で正確な値に直す）。
    まとめて直せなかった銘柄は、表示するときにいつもの方法で取る。通信した回数を返す */
-export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100 } = {}) {
-  if (wiped || cfg.demo || !isLeader() || isOffline() || cooling() || budgetStatus().over) return 0;
+export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100, bg = false } = {}) {
+  // bg：急がない更新（全銘柄一覧を開いたとき）。裏での取得の枠（290回）を使い切ったら取らない（表示用の70回を残す）
+  const capped = () => budgetStatus().over || (bg && budgetStatus().used >= WARM_CAP);
+  if (wiped || cfg.demo || !isLeader() || isOffline() || cooling() || capped()) return 0;
   const now = Date.now();
   const todo = [];
   for (const c of codes) {
@@ -1441,6 +1450,7 @@ export async function refreshBatch(codes, { prio = PRIO.prefetch, max = 100 } = 
   }
   let n = 0;
   for (let i = 0; i < todo.length; i += BATCH_MAX) {
+    if (i && capped()) break;
     const chunk = todo.slice(i, i + BATCH_MAX);
     const p = runBatch(chunk, prio, null, true);
     for (const c of chunk) { const w = p.then((left) => left.has(c)); w.catch(() => {}); batchWaiters.set(c, w); }
