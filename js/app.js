@@ -1180,8 +1180,10 @@ async function warmTick(now) {
   const tfs = neededTfs();
   const nd = D.noDataSet(); // 1回だけ読む（銘柄ごとに保存領域を読まない）
   const ok = (code) => { const f = D.failureOf(code); return (!f || now > f.until) && !nd.has(code) && !D.gaveUpToday(code); };
-  // 上部ティッカー・指数ボードの銘柄を先に（表示が出るように）、次に自動切替の銘柄
-  const en = [...new Set([...feedCodes(), ...activeCodes()])].filter((c) => !haveData.has(c) && ok(c));
+  // 上部ティッカー・指数ボードの銘柄を先に（表示が出るように）、次に自動切替の銘柄、最後に株価アラートの銘柄
+  // （表示対象OFFでアラートだけの銘柄も、データが無いと値を確かめられないため。以前は取り込まれず、アラートが鳴らなかった）
+  const alertOnly = list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code);
+  const en = [...new Set([...feedCodes(), ...activeCodes(), ...alertOnly])].filter((c) => !haveData.has(c) && ok(c));
   if (!en.length) return;
   warmBusy = true;
   try {

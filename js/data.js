@@ -1197,14 +1197,14 @@ async function runBatch(all, prio, loose = null, approx = false, extra = null) {
   }).catch((e) => { for (const c of codes) if (sending.get(c) === mine) sending.delete(c); done(); throw e; });
   try {
     if (!json) return new Set();
-    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen);
+    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen, extra);
   } finally {
     for (const c of codes) if (sending.get(c) === mine) sending.delete(c);
     done();
     await Promise.all(waits);
   }
 }
-async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
+async function mergeBatch(codes, json, prio, loose, now, approxOpen, extra = null) {
   const bases = new Map();
   for (const c of codes) bases.set(c, await getStored(c, 'base'));
   const results = sparkResults(json);
@@ -1215,8 +1215,9 @@ async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
     const x = results.get(ySym(c));
     const base = bases.get(c);
     if (!x || !base?.bars?.length) { leftover.add(c); continue; }
-    const m = mergeSpark(base, x, approxOpen, c, !!loose?.has(c));
-    if (m.need === 'open' && approxOpen) { needOpen.push(c); pending.push([c, x, base]); continue; }
+    const ap = approxOpen || !!extra?.has(c); // 相乗りのアラートの銘柄は、正確に取る設定でも始値を近似する（上の addAlertDue）
+    const m = mergeSpark(base, x, ap, c, !!loose?.has(c));
+    if (m.need === 'open' && ap) { needOpen.push(c); pending.push([c, x, base]); continue; }
     if (m.need === 'split') {
       // 取り直すまでの間も表示は続けられるよう、データは残したまま「要取り直し」の印を付ける
       record({ t: Date.now(), code: c, what: '株式分割・併合を検知（次の表示で10年分を取り直し）', route: '—', ok: true, ms: 0, note: '' });
@@ -1230,7 +1231,8 @@ async function mergeBatch(codes, json, prio, loose, now, approxOpen) {
   if (needOpen.length) {
     // 始値（1日1回だけ必要）は、この先表示する銘柄の分もまとめて最大20銘柄で1回にする（通信回数を減らす）
     const today = dayKey(now);
-    for (const c of [...cfg.upcoming(), ...cfg.alertCodes()]) { // 株価アラートの銘柄の始値も、空きがあれば一緒に
+    // 株価アラートの銘柄の始値も、空きがあれば一緒に（正確に取る設定のときは、アラートの銘柄の分だけ）
+    for (const c of [...(approxOpen ? cfg.upcoming() : []), ...cfg.alertCodes()]) {
       if (needOpen.length >= BATCH_MAX) break;
       if (needOpen.includes(c) || openCache.get(`${ySym(c)}|${today}`) != null) continue;
       const b = await getStored(c, 'base');
@@ -1347,7 +1349,10 @@ async function addAlertDue(list, now = Date.now()) {
     // 表示用のメモリの控え（60件）を入れ替えない読み方をする
     const k = keyOf(c, 'base');
     const b = mem.has(k) ? mem.get(k) : await idb('readonly', (st) => st.get(k));
-    if (!b?.bars?.length || needsFull(b, c) || singleOpen(c, b, now)) continue;
+    // 当日の始値を1銘柄ずつ正確に取る設定（通信する銘柄が50以下）でも、アラートの銘柄は1銘柄ずつ取らず、ここで一緒に更新する
+    // （以前はここで外していたため、表示対象OFFでアラートだけの銘柄が、取引時間中ずっと更新されなかった）。
+    // 始値は最初の1分の値で近似し（mergeBatch。アラートの銘柄だけで最大20銘柄を1回）、約1か月後に正確な値に直す
+    if (!b?.bars?.length || needsFull(b, c)) continue;
     // 近似の始値を取る決まり（最初の1分・5分・15分の値）で、今日の始値がまだ無い銘柄は入れない（始値のための通信を増やさない）。
     // 始値は、ほかの銘柄の始値を取るときに一緒に取る（mergeBatch）
     if (cfg.approxOpen && cfg.openMode !== 'prev' && !hasTodayBar(b) && openCache.get(`${ySym(c)}|${dayKey(now)}`) == null) continue;
