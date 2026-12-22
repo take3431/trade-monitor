@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261222083559';
-import * as D from './data.js?v=20261222083559';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222083559';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222083559';
-import { Rotator } from './ticker.js?v=20261222083559';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222083559';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222083559';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222083559';
+import * as M from './market.js?v=20261222090635';
+import * as D from './data.js?v=20261222090635';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222090635';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222090635';
+import { Rotator } from './ticker.js?v=20261222090635';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222090635';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222090635';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222090635';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -1533,6 +1533,7 @@ function openSettings() {
   $('settings').classList.remove('is-closed');
   fillSettings();
   // 登録銘柄一覧は、前に開いたときから変わっていなければ作り直さない（現在値だけ、画面が出た後に書き換える）
+  lwRefresh(); // 銘柄が多いとき：出す行の範囲を、画面の大きさで決め直す
   if (listSig() !== listRendered.sig) renderList();
   else requestAnimationFrame(() => setTimeout(() => {
     if (!st.settingsOpen) return;
@@ -1702,6 +1703,70 @@ function updateDirty() {
 const LIST_FIRST = 60, LIST_CHUNK = 150;
 const nextPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0)); // 次の描画が終わった後に
 const listRendered = { sig: '', gen: 0, done: true };
+/* 登録銘柄が多いとき（LW_MIN 銘柄を超えるとき）の表：行はすべて置いたまま、見えている所から遠い行は出さず（far）、
+   その分の高さを上下の空き行（lwTop・lwBot）で埋める。設定画面を開く・アラート設定や全銘柄一覧に切り替えるたびに、
+   999行すべての配置を計算し直して画面が重くならないように。並び替え・アラート・読み上げの操作は、今までどおりすべての行が対象 */
+const LW_MIN = 200, LW_PAD = 30; // 見えている行の前後に出しておく行数
+const lw = { on: false, a: 0, b: 0, h: 44, shown: new Set(), raf: 0 };
+function lwReset(on, first) {
+  lw.on = on;
+  lw.a = 0; lw.b = first;
+  lw.shown = new Set([...$('listBody').children].slice(0, first));
+  if (!on) { $('lwTop').hidden = $('lwBot').hidden = true; document.querySelectorAll('table.list thead th').forEach((th) => { th.style.minWidth = ''; }); }
+}
+// remeasure：行の高さを測り直す（設定画面を開いた・表示の切り替え・作り直しのあと）
+function lwApply(remeasure = false, force = false) {
+  if (!lw.on) return;
+  const wrap = $('tableWrap'), rows = $('listBody').children, n = rows.length;
+  const visible = !$('settings').classList.contains('is-closed') && wrap.clientHeight > 0;
+  if (remeasure && visible) {
+    lwWidths();
+    let sum = 0, k = 0;
+    for (const r of lw.shown) { const h = r.offsetHeight; if (h) { sum += h; k++; } if (k >= 40) break; }
+    if (k) lw.h = sum / k;
+  }
+  const h = lw.h || 44;
+  const view = visible ? wrap.clientHeight : innerHeight;
+  const i0 = Math.min(Math.max(0, n - 1), Math.floor(Math.max(0, wrap.scrollTop) / h));
+  const a = Math.max(0, i0 - LW_PAD), b = Math.min(n, i0 + Math.ceil(view / h) + LW_PAD);
+  if (!remeasure && !force && a === lw.a && b === lw.b) return;
+  // 並び替えで持ち上げている行・入力中の行は、範囲の外でも出したまま
+  const keep = (r) => r.classList.contains('drag-placeholder') || r.contains(document.activeElement);
+  const next = new Set(), extra = [];
+  for (let i = a; i < b; i++) if (rows[i]) next.add(rows[i]);
+  for (const r of lw.shown) if (!next.has(r) && r.parentNode && keep(r)) { next.add(r); extra.push(r); }
+  for (const r of lw.shown) if (!next.has(r)) r.classList.add('far');
+  for (const r of next) if (!lw.shown.has(r)) r.classList.remove('far');
+  lw.shown = next; lw.a = a; lw.b = b;
+  // 空き行の高さ：出していない行の数×行の高さ（まだ表に足していない行も含める）
+  let above = a, below = list.length - b;
+  for (const r of extra) { const i = Array.prototype.indexOf.call(rows, r); if (i < a) above--; else if (i >= b) below--; }
+  const sp = (id, cnt) => { const el = $(id); el.hidden = cnt <= 0; if (cnt > 0) el.firstElementChild.firstElementChild.style.height = `${Math.round(cnt * h)}px`; };
+  sp('lwTop', above); sp('lwBot', below);
+}
+/* 列の幅：出している行だけで決まると、スクロールで列の幅が変わってしまう。
+   幅が広くなりそうな行（コード＋印・銘柄名・現在値の文字が長い行）を一瞬だけ出して列の幅を測り、各列の最小の幅にする（描く前に戻すので画面には出ない） */
+const textW = (t) => { let w = 0; for (const ch of String(t)) w += ch.charCodeAt(0) < 0x2000 ? 1 : 2; return w; };
+function lwWidths() {
+  const rows = $('listBody').children, ths = [...document.querySelectorAll('table.list thead th')];
+  const score = [(r) => textW(r.cells[1]?.textContent || ''), (r) => textW(r.cells[2]?.textContent || ''), (r) => textW(r.cells[3]?.textContent || '')];
+  const top = score.map(() => []); // 列ごとに上位3行
+  for (const r of rows) score.forEach((f, k) => {
+    const v = f(r), t = top[k];
+    if (t.length < 3 || v > t[t.length - 1].v) { t.push({ r, v }); t.sort((x, y) => y.v - x.v); t.length = Math.min(3, t.length); }
+  });
+  const tmp = [...new Set(top.flat().map((x) => x.r))].filter((r) => r.classList.contains('far'));
+  ths.forEach((th) => { th.style.minWidth = ''; });
+  tmp.forEach((r) => r.classList.remove('far'));
+  const ws = ths.map((th) => th.getBoundingClientRect().width);
+  tmp.forEach((r) => r.classList.add('far'));
+  ths.forEach((th, i) => { if (ws[i]) th.style.minWidth = `${ws[i]}px`; });
+}
+const lwRefresh = () => { if (lw.on) nextPaint(() => lwApply(true)); };
+$('tableWrap').addEventListener('scroll', () => {
+  if (lw.on && !lw.raf) lw.raf = requestAnimationFrame(() => { lw.raf = 0; lwApply(); });
+}, { passive: true });
+window.addEventListener('resize', lwRefresh);
 const listSig = () => JSON.stringify([list, [...D.noDataSet()], [...D.gaveUpSet()]]);
 function renderList() {
   $('listCount').textContent = `(${list.length}/${MAX_SYMBOLS})`;
@@ -1710,8 +1775,9 @@ function renderList() {
   const spkSet = new Set(settings.spk.codes);
   listRendered.sig = listSig();
   const gen = ++listRendered.gen;
+  const many = list.length > LW_MIN;
   const html = list.map((x, i) => `
-    <tr data-code="${esc(x.code)}">
+    <tr${many && i >= LIST_FIRST ? ' class="far"' : ''} data-code="${esc(x.code)}">
       <td class="c-no"><span class="grip" title="ドラッグで並び替え"><svg class="ico"><use href="#i-grip"/></svg></span><span class="no">${String(i + 1).padStart(3, '0')}</span></td>
       <td class="c-code num">${esc(x.code)}${isIndex(x.code) ? `<span class="tag idx">${kindTag(x.code)}</span>` : isUS(x.code) ? '<span class="tag">米</span>' : ''}${x.tk ? auxTag(x.code) : ''}${noData.has(x.code) ? '<span class="tag nd" title="Yahoo にこの銘柄のデータがありません（上場廃止・コード違いの可能性）。今日は取りに行きません">データなし</span>' : gaveUp.has(x.code) ? '<span class="tag nd" title="取得の失敗が5回続いたため、今日はこの銘柄を取りに行きません（明日また試します）">取得失敗</span>' : ''}</td>
       <td class="c-name"><span class="nm-code num">${esc(x.code)}</span><button type="button" class="link go" title="この銘柄のチャートを表示">${esc(x.name || '（名称未設定）')}</button></td>
@@ -1729,6 +1795,8 @@ function renderList() {
   const items = list.slice();
   body.innerHTML = html.slice(0, LIST_FIRST).join('');
   for (let i = 0; i < rows.length; i++) updateAlertRow(items[i].code, rows[i], items[i]);
+  lwReset(many, Math.min(LIST_FIRST, html.length));
+  lwApply(true);
   listRendered.done = html.length <= LIST_FIRST;
   let at = LIST_FIRST;
   const more = () => {
@@ -1736,6 +1804,7 @@ function renderList() {
     body.insertAdjacentHTML('beforeend', html.slice(at, at + LIST_CHUNK).join(''));
     for (let i = at; i < Math.min(at + LIST_CHUNK, items.length); i++) updateAlertRow(items[i].code, rows[i], items[i]);
     at += LIST_CHUNK;
+    lwApply(true);
     if (at >= html.length) listRendered.done = true; else nextPaint(more);
   };
   if (!listRendered.done) nextPaint(more); // 先に画面を出してから続きを足す
@@ -1869,7 +1938,7 @@ let fillingQuotes = false;
 async function fillQuotes() {
   if (fillingQuotes) return;
   fillingQuotes = true;
-  try { for (const x of [...list]) await ensureQuote(x.code); } finally { fillingQuotes = false; }
+  try { for (const x of [...list]) await ensureQuote(x.code); } finally { fillingQuotes = false; if (alertMode) lwRefresh(); } // 現在値が入って列の幅が変わるので
 }
 
 let alertMode = false;
@@ -1877,6 +1946,7 @@ function setAlertMode(on) {
   alertMode = on;
   $('settings').classList.toggle('alert-mode', on);
   $('btnAlertMode').setAttribute('aria-pressed', String(on));
+  lwRefresh(); // 行の高さが変わる
   if (!on) { setSpeakMode(false); return; }
   fillSpk();
   $('chkAlertPopup').checked = settings.alertPopup;
@@ -1964,6 +2034,7 @@ function setSpeakMode(on) {
   speakMode = on;
   $('settings').classList.toggle('speak-mode', on);
   $('btnSpkPick').setAttribute('aria-pressed', String(on));
+  lwRefresh();
   if (!on) return;
   // 一覧から消した銘柄は、読み上げの銘柄からも外す
   const keep = spkCodes();
@@ -2105,7 +2176,7 @@ function scheduleOverview() {
 function setOverview(on) {
   overviewMode = on;
   $('settings').classList.toggle('overview-mode', on);
-  if (!on) { ocClear(); return; }
+  if (!on) { ocClear(); lwRefresh(); return; }
   seg('segOvSort', ovSort, (v) => { ovSort = v; renderOverview(); });
   seg('segOvTf', ovTf, (v) => { ovTf = v; ovPeriodOptions(); renderOverview(); });
   ovPeriodOptions();
@@ -2290,11 +2361,24 @@ function tileHtml(x) {
 // 前日比（値と％）の行がタイルの幅に入りきらないときだけ、その行の文字を小さくする（大きな値の銘柄・狭い画面）
 function fitChg(root) {
   if (!root) return;
-  const rows = [...root.querySelectorAll('.ov-chg:not(.ov-pct)')];
+  const rows = (Array.isArray(root) ? root : [root]).flatMap((el) => [...el.querySelectorAll('.ov-chg:not(.ov-pct)')]);
   const over = rows.map((r) => [r, r.scrollWidth, r.clientWidth]).filter(([, sw, cw]) => cw > 0 && sw > cw + 1) // まとめて測ってから
     .map(([r, sw, cw]) => [r, parseFloat(getComputedStyle(r).fontSize) * Math.max(0.6, (cw - 2) / sw), r.offsetHeight]);
   // まとめて書き換える。行の高さは元のまま（文字を小さくしても、下の行の位置が隣のタイルとずれないように）
   for (const [r, px, h] of over) { r.style.fontSize = `${px.toFixed(1)}px`; r.style.height = r.style.lineHeight = `${h}px`; }
+}
+/* 銘柄が多いとき（LW_MIN 超）：画面から遠いタイルは配置の計算を省き（CSS の content-visibility）、
+   前日比の文字の大きさ合わせ（fitChg）も、画面に近づいたタイルだけに行う（999枚を一度に測ると、開くのに数秒かかるため） */
+let ovFitIO = null;
+function ovFitLazy(grid) {
+  const first = grid.firstElementChild;
+  if (first?.offsetHeight) grid.style.setProperty('--tile-h', `${first.offsetHeight}px`); // 出していないタイルの高さの見込み
+  ovFitIO = new IntersectionObserver((es) => {
+    const tiles = es.filter((e) => e.isIntersecting).map((e) => e.target);
+    for (const t of tiles) ovFitIO.unobserve(t);
+    if (tiles.length) fitChg(tiles);
+  }, { root: grid, rootMargin: '300px 0px' });
+  for (const t of grid.children) ovFitIO.observe(t);
 }
 function renderOverview() {
   const rows = [...list];
@@ -2312,7 +2396,15 @@ function renderOverview() {
   $('ovChartTools').hidden = !ovCharts;
   $('ovGrid').hidden = ovCharts;
   $('ovCharts').hidden = !ovCharts;
-  if (ovCharts) { $('ovGrid').innerHTML = ''; renderCharts(rows); } else { ocClear(); $('ovGrid').innerHTML = rows.map(tileHtml).join('') || '<p class="ov-empty">登録銘柄がありません</p>'; fitChg($('ovGrid')); }
+  ovFitIO?.disconnect();
+  if (ovCharts) { $('ovGrid').innerHTML = ''; renderCharts(rows); } else {
+    ocClear();
+    const grid = $('ovGrid');
+    const many = rows.length > LW_MIN;
+    grid.classList.toggle('many', many);
+    grid.innerHTML = rows.map(tileHtml).join('') || '<p class="ov-empty">登録銘柄がありません</p>';
+    if (many) ovFitLazy(grid); else fitChg(grid);
+  }
   renderOvSum();
 }
 function renderOvSum() {
@@ -2746,9 +2838,10 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
 
   // 指（マウス）の高さにある行。行の位置は offsetTop（よけるアニメーション中の transform に左右されない）で、二分探索（999行でも軽い）
   function rowAt(y) {
-    const rows = body.children;
+    // 銘柄が多いときは、出している行だけから探す（出していない行は位置を持たない）
+    const rows = lw.on ? [...body.children].slice(Math.max(0, lw.a - 2), lw.b + 2).filter((r) => !r.classList.contains('far')) : body.children;
     if (!rows.length) return null;
-    const base = body.getBoundingClientRect().top - rows[0].offsetTop;
+    const base = rows[0].getBoundingClientRect().top - rows[0].offsetTop; // 表の上端（offsetTop の基準）
     let lo = 0, hi = rows.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1, r = rows[mid];
@@ -2835,6 +2928,7 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
     }
     const before = moved.map((row) => row.getBoundingClientRect().top);
     body.insertBefore(d.ph, target);
+    lwApply(false, true); // 行の並びがずれたので、出す行を決め直す
     if (moved.length) animateShift(moved, before);
     renumber();
     d.ghost.querySelector('.no').textContent = d.ph.querySelector('.no').textContent;
@@ -2869,6 +2963,7 @@ function ask(msg, { input = null, ok = 'OK', danger = false, alert: only = false
     list.forEach((x, i) => { if (!pos.has(x.code)) pos.set(x.code, order.length + i); });
     list.sort((a, b) => pos.get(a.code) - pos.get(b.code));
     saveList();
+    setTimeout(() => lwApply(true), 200); // 持ち上げていた行を、出す範囲の決まりに戻す
   };
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);

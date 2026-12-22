@@ -860,3 +860,7 @@ body:not(.in-settings) .topbar .brand { display: none; }
   #transferSection .btn { white-space: nowrap; }
   #btnSpkPick { font-size: .75rem; padding: 0 .5rem; min-width: 0; }
 }
+/* 登録銘柄が多いとき（200銘柄超）：見えている所から遠い行は出さず、その分の高さを上下の空き行で埋める（js/app.js の lwApply） */
+#listBody tr.far { display: none; }
+table.list tbody.lw-sp td { padding: 0; border: 0; }
+.ov-grid.many .ov-tile { content-visibility: auto; contain-intrinsic-size: auto var(--tile-h, 8.2rem); }
