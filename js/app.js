@@ -1,11 +1,11 @@
-import * as M from './market.js?v=20261222120911';
-import * as D from './data.js?v=20261222120911';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222120911';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222120911';
-import { Rotator } from './ticker.js?v=20261222120911';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222120911';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222120911';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222120911';
+import * as M from './market.js?v=20261222150854';
+import * as D from './data.js?v=20261222150854';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261222150854';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261222150854';
+import { Rotator } from './ticker.js?v=20261222150854';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261222150854';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261222150854';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261222150854';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -381,6 +381,7 @@ function applyData() {
     approxOpen: plan.openMode !== 'exact',
     openMode: plan.openMode,
     fullDays: plan.fullDays,
+    keepDaily: 490 + Math.max(0, ...settings.ta.ma['1d'].filter((_, i) => settings.ta.maOn[i])), // 「2年」（490本）＋表示している移動平均の期間
     ttl5Ms: plan.ttl5Min * 60e3,
     cap5: plan.cap5,
     // 取引時間中にまとめて取得する範囲：2分（データの有効時間）以内に表示する銘柄の数＋1
@@ -399,7 +400,7 @@ function renderPlan(plan) {
   set('specLive', `取引時間中、同じ銘柄は約${t}分ごとに最新化${plan.off ? `（夜間など、日本・米国の取引時間外は約${Math.round(plan.ttlOffMin)}分ごと）` : ''}。ティッカーの銘柄も同じ間隔`);
   const n = planCodes().length;
   set('specOpen', plan.openMode === 'exact'
-    ? `通信する銘柄が${n}銘柄（${EXACT_OPEN_MAX}銘柄以下）なので、当日の始値は1銘柄ずつ正確な値を取得しています`
+    ? `通信する銘柄が${n}銘柄（${EXACT_OPEN_MAX}銘柄以下）なので、当日の始値は1銘柄ずつ正確な値を取得します（1日10銘柄まで。取引開始直後と、それを超えた分は最初の1分の値で近似し、約1か月後に正確な値に直します）`
     : `通信する銘柄が${n}銘柄で${EXACT_OPEN_MAX}銘柄を超えているので、通信量を抑えるため、当日の始値は「${OPEN_LABEL[plan.openMode]}」で近似しています（約1か月後に正確な値に直します）`);
 }
 function rebuildCharts() {
@@ -3153,7 +3154,10 @@ function renderNet() {
     <div><span class="k">状態</span><b>${ns.active ? '通信中' : ns.pausedUntil ? '一時停止中' : '待機中'}</b></div>`;
   // 今日の内訳（何のための通信が多いか）と、使い方が速いときに更新の間隔を延ばしていること
   const by = Object.entries(ns.by).sort((x, y) => y[1] - x[1]);
-  $('netBreak').textContent = (by.length ? `今日の内訳：${by.map(([k, n]) => `${k} ${n}`).join('・')}${ns.failed ? `（うち失敗 ${ns.failed}）` : ''}` : '')
+  // 3つの枠（ふだん360回・10年分などの別枠150回・上限後の別枠120回）を合わせた、中継へ送った回数の合計も出す
+  const extra = [bs.init ? `10年分など ${bs.init}` : '', bs.emerg ? `上限後の更新 ${bs.emerg}` : ''].filter(Boolean).join('・');
+  $('netBreak').textContent = (extra ? `別枠を含む合計 ${bs.used + bs.init + bs.emerg}回（ふだん ${bs.used}・${extra}）　` : '')
+    + (by.length ? `今日の内訳：${by.map(([k, n]) => `${k} ${n}`).join('・')}${ns.failed ? `（うち失敗 ${ns.failed}）` : ''}` : '')
     + (ns.pace > 1 ? `　今日は通信の使い方が速いため、更新の間隔を約${Math.round(ns.pace * 10) / 10}倍に延ばしています` : '');
   const log = D.netLog();
   $('netLogBody').innerHTML = log.length ? log.slice(0, 30).map((x) => `
@@ -3196,9 +3200,11 @@ window.addEventListener('offline', () => updateStatus());
 // 音を使う設定のときだけ、そのことを画面の下に小さく出す（触れたら消える）
 const soundSettingOn = () => settings.alertSound || settings.chimeJP || settings.chimeUS || settings.closeJP || settings.closeUS || settings.voiceOn;
 setTimeout(() => { if (navigator.userActivation && !navigator.userActivation.hasBeenActive && soundSettingOn()) $('soundHint').hidden = false; }, 4000);
+let soundReady = false; // 画面に触れて、音を出せる状態になったか
 const hideSoundHint = () => { $('soundHint').hidden = true; };
 document.addEventListener('keydown', hideSoundHint, { passive: true });
 document.addEventListener('pointerdown', (e) => {
+  soundReady = true;
   hideSoundHint();
   keepAwake();
   unlockAudio();
@@ -3258,7 +3264,8 @@ setInterval(async () => {
   }
   const allClosed = !marketsInList().some((m) => M.marketPhase(now, m).open);
   // アラート音を使っている間は読み込み直さない（読み込み直すと、画面に触れるまで音が鳴らせなくなるため）
-  const soundAlerts = settings.alertSound && list.some((x) => x.alertOn);
+  // 市場の開始・終了の音、読み上げも同じ（画面に触れて音が出せる状態になっているときだけ。まだ触れていなければ元から鳴らない）
+  const soundAlerts = (settings.alertSound && list.some((x) => x.alertOn)) || (soundReady && soundSettingOn());
   // 全画面で表示している間は読み込み直さない（読み込み直すと全画面が解除されるため）
   // 読み上げの途中（・用意の途中）も読み込み直さない（途中で声が切れるため）
   const voicing = st.reading || voiceBusy || spkBusy || isVoicePlaying() || isSpeaking() || voiceSoon(now);

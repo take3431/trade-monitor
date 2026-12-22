@@ -1,8 +1,11 @@
-// TRADE MONITOR 用 CORS プロキシ（Cloudflare Workers・無料枠で動作）
-// 使い方: Workers を新規作成 → このコードを貼り付けてデプロイ →
-//        アプリ設定「CORSプロキシURL」に  https://<あなたのworker>.workers.dev/?url={url}  を入力
-// Yahoo Finance 以外への中継は拒否します。必要なら ALLOW_ORIGIN を GitHub Pages の URL に限定してください。
-const ALLOW_ORIGIN = '*'; // 例: 'https://yourname.github.io'
+// TRADE MONITOR 用の専用中継（Cloudflare Workers・無料枠で動作）。現在は未使用。
+// 使うとき:
+//   1) Cloudflare で Workers を新規作成 → このコードを貼り付けてデプロイ
+//   2) js/data.js の cfg の proxy に  'https://<あなたのworker>.workers.dev/?url={url}'  を入れる
+//      （fallback: true のままなら、専用中継が失敗したときだけ公開の中継を使う）
+//   3) index.html の Content-Security-Policy の connect-src に  https://<あなたのworker>.workers.dev  を足す
+// Yahoo Finance 以外への中継と、下のサイト以外からの利用は拒否します。
+const ALLOW_ORIGIN = 'https://take3431.github.io';
 const ALLOW_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
 
 export default {
@@ -12,6 +15,7 @@ export default {
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Access-Control-Allow-Headers': '*',
     };
+    if (req.headers.get('Origin') !== ALLOW_ORIGIN) return new Response('forbidden', { status: 403, headers: cors });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const target = new URL(req.url).searchParams.get('url');
     if (!target) return new Response('missing url', { status: 400, headers: cors });

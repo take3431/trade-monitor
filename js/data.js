@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222120911';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261222120911';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261222150854';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261222150854';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -48,6 +48,7 @@ const cfg = {
   fixDays: 27,                // 近似した始値を、直近1か月分の正確な日足で直す間隔（日）
   ttl5Ms: 5 * 60e3,           // 5分足の有効時間（銘柄数・切り替え間隔に応じて延ばす）
   cap5: 1000,                 // 5分足を取る回数の1日の上限（通信量・回数の上限に収めるため）
+  keepDaily: 0,               // 日足を保存する本数（0なら520本。長い移動平均を表示するときだけ増やす）
   liveAhead: 5,               // 取引時間中、まとめて取得に含めるのは「この先この件数以内に表示する銘柄」だけ
   upcoming: () => [],         // この先表示される銘柄（まとめて取得の対象を選ぶのに使う）
   tickerCodes: () => [],      // 上部ティッカーに出す銘柄（まとめて取得に相乗りさせる）
@@ -326,7 +327,7 @@ function useBudget(prio, initial = false, emergency = false) {
 export const initAvailable = () => budgetToday().i < INIT_CAP;
 export function budgetStatus() {
   const b = budgetToday();
-  return { used: b.n, cap: DAILY_CAP, over: b.n >= DAILY_CAP, init: b.i, initCap: INIT_CAP, initOver: b.i >= INIT_CAP };
+  return { used: b.n, cap: DAILY_CAP, over: b.n >= DAILY_CAP, init: b.i, initCap: INIT_CAP, initOver: b.i >= INIT_CAP, emerg: b.e || 0 };
 }
 // どの上限に達したかで文を変える（10年分の取り込み・裏での取得の上限は、表示中の銘柄の更新は続くので目立たせない）
 const overError = (prio = PRIO.show, initial = false) => {
@@ -850,6 +851,7 @@ const weekKey = (t) => { const d = new Date((t + 9 * 3600) * 1000); return dayKe
 const monthKey = (t) => dayKey(t * 1000).slice(0, 7);
 
 // 日足は直近約2年分だけ保存し、週足・月足は10年分の集計結果を保存する（保存容量を約1/3に）
+// 長い移動平均を表示する設定なら、「2年」表示の左端でも線が欠けないだけの本数を残す（cfg.keepDaily。ふつうは520本のまま）
 const KEEP_DAILY = 520;
 function packBase(daily, prev, full) {
   const wkNew = aggregate(daily, weekKey);
@@ -867,7 +869,7 @@ function packBase(daily, prev, full) {
     wk = splice(pw, wkNew, weekKey);
     mo = splice(pm, moNew, monthKey);
   }
-  return { bars: daily.slice(-KEEP_DAILY), wk, mo };
+  return { bars: daily.slice(-Math.max(KEEP_DAILY, cfg.keepDaily || 0)), wk, mo };
 }
 
 const derived = new LRU(MEM_MAX * 2);
@@ -951,6 +953,7 @@ function refreshBase(code, prio) {
     const fix = !full && fixDue(code, base, now) && initAvailable();
     // 継ぎ足しは通常「直近5日分」だけ（約1KB）。4日以上空いたときは1か月分
     const range = full ? '10y' : fix ? (now - base.approxSince < 28 * 86400e3 ? '1mo' : '3mo') : now - lastT < 4 * 86400e3 ? '5d' : '1mo';
+    if (!full && !cfg.approxOpen && dataLive(now, mkt(code)) && !hasTodayBar(base)) noteExact(code, now);
     const why = !base?.bars?.length ? '日足10年分（初回）' : base.fullAt === 0 ? '日足10年分（分割・併合の反映）' : '日足10年分（定期の取り直し）';
     let parsed = parseChart(await fetchYahoo(`/v8/finance/chart/${enc(ySym(code))}?interval=1d&range=${range}&includeAdjustedClose=false`,
       { code, prio, initial: full || fix, urgent: !base?.bars?.length, what: full ? why : fix ? '日足の補正（近似した始値を正確な値に）' : `日足の更新（直近${range === '5d' ? '5日' : '1か月'}）` }));
@@ -1197,7 +1200,7 @@ async function runBatch(all, prio, loose = null, approx = false, extra = null) {
   }).catch((e) => { for (const c of codes) if (sending.get(c) === mine) sending.delete(c); done(); throw e; });
   try {
     if (!json) return new Set();
-    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen, extra);
+    return await mergeBatch(codes, json, prio, loose, now, approx || cfg.approxOpen || exactUsedUp(now), extra);
   } finally {
     for (const c of codes) if (sending.get(c) === mine) sending.delete(c);
     done();
@@ -1314,7 +1317,17 @@ const hasTodayBar = (b) => Date.now() - b.bars[b.bars.length - 1][0] * 1000 < 20
    今日まだ1銘柄ずつ確かめていない銘柄だけ。時間外（夜間・休日）や、確かめた後（まだ売買が無い銘柄）は、まとめて取得で更新する
    （まとめて取得で新しい日の足が見つかれば、そのとき1銘柄ずつ取る） */
 const openTried = new Map(); // code -> 当日の足が無いことを確かめた日
-const singleOpen = (c, b, now = Date.now()) => !cfg.approxOpen && dataLive(now, mkt(c)) && !hasTodayBar(b) && openTried.get(c) !== dayKey(now);
+/* 1銘柄ずつ取るのは1日に EXACT_PER_DAY 銘柄まで。取引時間の途中で開くと、表示するたびに1銘柄ずつ取って銘柄の数だけ
+   通信が増えるため。超えた分はまとめて取得で更新し、始値は最初の1分の値で近似する（約1か月後に正確な値に直す） */
+const EXACT_PER_DAY = 10;
+let exactDay = { d: '', codes: new Set() };
+function noteExact(code, now) {
+  const d = dayKey(now);
+  if (exactDay.d !== d) exactDay = { d, codes: new Set() };
+  exactDay.codes.add(code);
+}
+const exactUsedUp = (now = Date.now()) => exactDay.d === dayKey(now) && exactDay.codes.size >= EXACT_PER_DAY;
+const singleOpen = (c, b, now = Date.now()) => !cfg.approxOpen && !exactUsedUp(now) && dataLive(now, mkt(c)) && !hasTodayBar(b) && openTried.get(c) !== dayKey(now);
 
 // 上部ティッカーの銘柄のうち、更新の時期が来ているもの（時期の半分を過ぎたものも、次の通信をまとめるために一緒に）を
 // list に足す（最大20銘柄まで）。足した銘柄は tk にも入れる。due：時期が来ている銘柄があったか
