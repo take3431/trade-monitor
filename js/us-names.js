@@ -1,6 +1,6 @@
 // 米国株・米国ETFの日本語名（ティッカー: [日本語名, 英語名]）
 // S&P500・ナスダック100の主要銘柄、時価総額100億ドル以上の米国上場銘柄（外国企業のADRを含む）、
-// 注目の成長株、日本で人気のETFを収録（約1,160銘柄）。
+// 注目の成長株、日本で人気のETFを収録（約1,190銘柄）。
 // ここに無い銘柄は Yahoo の検索結果（英語名）で探す。
 export const US = {
   // ---- テクノロジー・通信 ----
@@ -1180,6 +1180,34 @@ export const US = {
   XP: ["XP", "XP"],
   TAL: ["TALエデュケーション（好未来）", "TAL Education Group"],
   VIPS: ["ビップショップ（唯品会）", "Vipshop Holdings"],
+  // ---- 2026年に上場した主な銘柄など（2026年12月に追加）----
+  QNT: ["クオンティニュアム", "Quantinuum"],
+  JAN: ["ジェイナス・リビング", "Janus Living"],
+  SMDS: ["DSスミス", "DS Smith"],
+  INIO: ["イニオ", "INNIO"],
+  MBGL: ["モビリティ・グローバル", "Mobility Global"],
+  FPS: ["フォージェント・パワー・ソリューションズ", "Forgent Power Solutions"],
+  MANE: ["ベラダーミクス", "Veradermics"],
+  JMKE: ["ジャージー・マイクス・サブス", "Jersey Mike's Subs"],
+  MMED: ["ミニメド", "MiniMed Group"],
+  OGC: ["オセアナゴールド", "OceanaGold"],
+  MWH: ["ソルブ・エナジー", "SOLV Energy"],
+  DPC: ["DPCホールディングス", "DPC Holdings"],
+  LFTO: ["リフトオフ・モバイル", "Liftoff Mobile"],
+  MDA: ["MDAスペース", "MDA Space"],
+  TXR: ["トレックス・リソーシズ", "Torex Resources"],
+  PBLS: ["パラビリス・メディシンズ", "Parabilis Medicines"],
+  FRVO: ["ファーボ・エナジー", "Fervo Energy"],
+  EQPT: ["エクイップメントシェア", "EquipmentShare"],
+  MSGR: ["MSGレンジャーズ", "MSG Rangers New York Rangers"],
+  XE: ["Xエナジー", "X-Energy"],
+  WWB: ["ウィンドワード・バイオ", "Windward Bio"],
+  LIS: ["LISテクノロジーズ", "LIS Technologies"],
+  TRLN: ["ツリーライン・バイオサイエンシズ", "Treeline Biosciences"],
+  WDS: ["ウッドサイド・エナジー", "Woodside Energy"],
+  BEP: ["ブルックフィールド・リニューアブル・パートナーズ", "Brookfield Renewable Partners"],
+  CHA: ["チャジー・ホールディングス（覇王茶姫）", "Chagee Holdings"],
+  MNSO: ["ミニソー（名創優品）", "MINISO Group"],
 };
 
 // 時価総額の大きい順（上位300。検索候補の並び順に使う）

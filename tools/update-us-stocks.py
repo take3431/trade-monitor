@@ -3,7 +3,8 @@
 data/us-stocks.json（米国株・ETF の検索候補）を作り直す。
 
 使い方（月1回程度）:
-    python3 tools/update-us-stocks.py
+    python3 tools/update-us-stocks.py          # 一覧を作り直す（上場廃止になった銘柄は消える）
+    python3 tools/update-us-stocks.py --add    # 今の一覧はそのままにして、無い銘柄だけを足す
 
 ・ティッカーと英語の会社名を収録（日本語名のある主要銘柄は js/us-names.js が優先）
 ・テスト銘柄・ワラント・ライツ・ユニット・優先株（$ 付き）などは除く
@@ -12,6 +13,7 @@ data/us-stocks.json（米国株・ETF の検索候補）を作り直す。
 import json
 import pathlib
 import re
+import sys
 import time
 import urllib.request
 
@@ -42,9 +44,19 @@ def symdir(name):
 
 EXCH = {'N': 'NYSE', 'A': 'NYSE American', 'P': 'NYSE Arca', 'Z': 'Cboe', 'V': 'IEX'}
 SKIP_NAME = re.compile(r'\b(warrants?|rights?|units?|subordinated|debentures?|notes due|preferred|depositary shares,? each representing)\b', re.I)
+# 上の言葉を含んでいても、ふつうの銘柄として扱うもの：外国企業の ADR（American Depositary Shares, each representing …）と、
+# LP（Common Units representing Limited Partner Interests など）・信託の持分（ワラント・優先株などは除く）
+KEEP_NAME = re.compile(r'american deposit[ao]ry|common units?\b|limited partner|units of beneficial interest|beneficial unit|(l\.?p\.?|trust)\s+units?$', re.I)
+DROP_NAME = re.compile(r'\b(warrants?|rights?|preferred|debentures?|subordinated|notes due|units?,? \(?(each )?consist)', re.I)
+
+
+def skip(name):
+    return bool(SKIP_NAME.search(name)) and not (KEEP_NAME.search(name) and not DROP_NAME.search(name))
+
+
 # 名前の後ろの、株式の種類の説明（"Common Stock" "- Class A Ordinary Shares" など）は省く
-TAIL = re.compile(r'\s*(-\s*)?(\b(class [a-z]\b\s*)?(common stock|common shares|ordinary shares?|american depositary shares?|'
-                  r'shares of beneficial interest|common units?|depositary shares?|ads|sponsored adr)\b.*)$', re.I)
+TAIL = re.compile(r'\s*(-\s*)?(\b(class [a-z]\b\s*)?(common stock|common shares|ordinary shares?|american deposit[ao]ry (?:shares?|receipts?)|'
+                  r'shares of beneficial interest|units of beneficial interest|common units?|limited partnership units?|operating partnership units|beneficial unit certificates|depositary (?:units?|receipts?|shares?)|ads|sponsored adr)\b.*)$', re.I)
 
 
 def clean_name(name, etf):
@@ -83,7 +95,7 @@ def main():
         y = sym.replace('.', '-')  # クラス株（BRK.B）は Yahoo の表記（BRK-B）に
         if not re.fullmatch(r'[A-Z][A-Z0-9]{0,5}(-[A-Z])?', y):
             continue  # 優先株（$）・ワラント（+）などの表記
-        if not etf and SKIP_NAME.search(name):
+        if not etf and skip(name):
             continue
         if re.search(r'\b(warrant|rights?)\b', name, re.I) and etf is False:
             continue
@@ -95,8 +107,19 @@ def main():
     data = {'asof': time.strftime('%Y%m%d'), 'ex': ex_list,
             'list': [[x[0], x[1], ex_list.index(x[2]) + (10 if x[3] else 0)] for x in out]}
     dest = ROOT / 'data' / 'us-stocks.json'
+    if '--add' in sys.argv:  # 無い銘柄だけを、時価総額の順でひとつ上の銘柄の後ろに入れる
+        merged = json.loads(dest.read_text(encoding='utf-8'))['list']
+        have = {x[0] for x in merged}
+        fresh, prev = data['list'], None
+        for x in fresh:
+            if x[0] not in have:
+                at = next((i for i, m in enumerate(merged) if m[0] == prev), -1) + 1
+                merged.insert(at, x)
+                print('  追加', x[0], x[1], data['ex'][x[2] % 10], 'ETF' if x[2] >= 10 else '')
+            prev = x[0]
+        data['list'] = merged
     dest.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-    print(f'{len(out)}銘柄（ETF {sum(x[3] for x in out)}）→ {dest}（{dest.stat().st_size // 1024}KB）')
+    print(f'{len(data["list"])}銘柄（ETF {sum(x[2] >= 10 for x in data["list"])}）→ {dest}（{dest.stat().st_size // 1024}KB）')
 
 
 main()
