@@ -180,7 +180,8 @@ export function usSentences({ dow = null, idx = [] } = {}) {
     out.push(Math.abs(q.pct) < 0.005 ? `${head}前日と変わりませんでした。` : `${head}${pctText(q.pct)}${moved(q.pct)}。`);
   }
   const body = out.filter(Boolean);
-  return body.length ? ['米国市場の終値をお知らせします。', ...body] : [];
+  if (body.length) body[0] = `前回のアメリカ市場は、${body[0]}`;
+  return body;
 }
 /* 1銘柄の文。unit：voice.js の voicePlanStock と同じ（'yen'・'usd'・'usdInt'・'yenPct'・'pct'） ／ now：取引中 */
 export function stockSentences(name, q, { unit = 'yen', now = false } = {}) {

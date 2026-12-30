@@ -9,7 +9,7 @@
     voicevox_onnxruntime-linux-x64-1.23.2/   VOICEVOX/onnxruntime-builder のリリース
     open_jtalk_dic_utf_8-1.11/               r9y9/open_jtalk のリリース（v1.11.1）
     models/6.vvm                             VOICEVOX/voicevox_vvm のリリース（0.17.1）
-    pip install voicevox_core-0.17.1-cp310-abi3-manylinux_2_34_x86_64.whl numpy   # VOICEVOX/voicevox_core のリリース。ffmpeg も必要
+    pip install voicevox_core-0.17.1-cp310-abi3-manylinux_2_34_x86_64.whl numpy   # VOICEVOX/voicevox_core のリリース。ffmpeg と node も必要
     VOICEVOX_DIR=… python3 tools/gen-voice.py
 
 端末の音声合成（speechSynthesis）は、日本語の声が入っていない端末（Amazon の Fire タブレットなど）や、
@@ -38,6 +38,7 @@ iPhone のマナーモードでは声が出ないことがある。そこで、�
   y{Z}.mp3       Z円（0〜999）                                       例：y234 =「にひゃくさんじゅうよえん。」
   yc{Z}.mp3      Z円（1〜999。X万Y千のあとに続けて読む形）            例：yc14 =（ごまんいっせん）「じゅうよえん。」
   dc{Z}.mp3      Zドル（1〜999。X万Y千のあとに続けて読む形）
+  dt{M}_{D}.mp3  「本日M月D日、」、dw{0-6}.mp3「〇曜日です。」、g_*.mp3 祝日・記念日・新年のお知らせ（文は js/greeting.js）
   q{S}.mp3       Sパーセント（0〜9.99 は小数2桁まで、10〜29.9 は小数1桁まで、30〜99 は整数。「.」は「_」）
                                                                      例：q0_62 =「れいてんろくにーパーセント」
 """
@@ -79,7 +80,7 @@ PHRASES = {
     'topix': 'トピックスは、',
     'g250': 'グロース250は、',
     # 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
-    'us_intro': '米国市場の終値をお知らせします。',
+    'us_prev': '前回のアメリカ市場は、',
     'us_dow': 'ニューヨークダウは、',
     'us_sp': 'エスアンドピーゴヒャクは、',
     'us_nasdaq': 'ナスダック総合指数は、',
@@ -223,6 +224,24 @@ def spoken_name(name, kana='', code=''):
     return kana_words(unicodedata.normalize('NFKC', n))
 
 
+# お知らせの声の調子：(スタイル ID, 速さ, 高さ, 抑揚)。祝日は柔らかく、新年は明るく弾んで
+TONES = {'warm': (29, 1.0, 0.0, 1.15), 'joy': (29, 1.06, 0.03, 1.4), 'joy0': (29, 1.0, 0.04, 1.5), 'joy1': (29, 1.05, 0.05, 1.55), 'joy2': (29, 1.1, 0.03, 1.45)}
+# お知らせの文のうち、VOICEVOX が読み違える所の読み
+SAY_FIXES = [('日本国憲法', 'ニホンコクケンポウ'), ('日本の', 'ニホンの'), ('少しだけ体を', '少しだけカラダを')]
+
+
+def greetings():
+    """日付・曜日・祝日・新年のお知らせ（文は js/greeting.js にある。node で読み出す）"""
+    js = (ROOT / 'js/greeting.js').as_uri()
+    r = subprocess.run(['node', '--input-type=module', '-e', f"import('{js}').then((m) => console.log(JSON.stringify(m.greetingClips())))"], capture_output=True, text=True, check=True)
+    out = {}
+    for name, text, tone in json.loads(r.stdout):
+        for a, b in SAY_FIXES:
+            text = text.replace(a, b)
+        out[name] = (text, 'all', tone if tone in TONES else None)
+    return out
+
+
 def names():
     import re
     out = {}
@@ -348,6 +367,7 @@ def render(item):
     name, spec = item
     text, part, how = spec[:3]
     bitrate = spec[3] if len(spec) > 3 else BITRATE
+    style, speed, pitch, inton = TONES.get(how, (STYLE, SPEED, 0.0, 1.0))
     if how == 'cont':
         # 前の部分（「5万1千」）と続きの部分（「Z円。」）の句を並べ、全体で抑揚・長さを付け直して、続きの部分を切り出す
         head = merge_num(syn.create_accent_phrases(text[0], STYLE))
@@ -357,17 +377,19 @@ def render(item):
         aps = syn.replace_mora_data(head + tail, STYLE)
         cut_at = len(head)
     else:
-        aps = syn.create_accent_phrases(text, STYLE)
+        aps = syn.create_accent_phrases(text, style)
         if how == 'num':
             aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
     for p in aps:
-        scale(p, 1 / SPEED)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
+        scale(p, 1 / speed)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
     q = AudioQuery.from_accent_phrases(aps)
     q.speed_scale = 1.0
+    q.pitch_scale = pitch
+    q.intonation_scale = inton
     q.pre_phoneme_length = 0.1
     q.post_phoneme_length = 0.1
     q.output_sampling_rate = SR
-    wav = syn.synthesis(q, STYLE)
+    wav = syn.synthesis(q, style)
     with wave.open(io.BytesIO(wav)) as w:                           # 16bit・モノラルの WAV
         sr = w.getframerate()
         x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
@@ -405,7 +427,7 @@ def render(item):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    items = list(clips().items()) + list(names().items())
+    items = list(clips().items()) + list(greetings().items()) + list(names().items())
     keep = {f'{n}.mp3' for n, _ in items}
     for f in OUT.glob('*.mp3'):        # 使わなくなった部品は消す
         if f.name not in keep:

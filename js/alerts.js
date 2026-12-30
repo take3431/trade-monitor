@@ -63,8 +63,9 @@ playbackSession();
 export function unlockAudio() {
   playbackSession();
   try {
-    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    if (!actx || actx.state === 'closed') actx = new (window.AudioContext || window.webkitAudioContext)();
+    // iPhone・iPad は、電話や Siri のあと 'interrupted' のまま止まっていることがある
+    if (actx.state !== 'running') actx.resume().catch(() => {});
   } catch { /* 音が使えない端末 */ }
 }
 /* 音色（すべてアプリ内で作る。音声ファイルは読み込まない）

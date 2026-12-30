@@ -117,10 +117,10 @@ function movePlan(q, money, now) {
 
 /* 米国市場の指数（日本の取引日の朝に、前日の米国市場の結果を読む）
    dow：{ price, chg, pct }（NYダウ。ドルで読む）／ idx：[{ code, q }]（S&P500・ナスダック・SOX・VIX など。前日比率だけ読む。TOPIX と同じ）
-   例：「米国市場の終値をお知らせします。ニューヨークダウは、よんまんきゅうせんななひゃくにじゅうさんドル。
+   例：「前回のアメリカ市場は、ニューヨークダウは、よんまんきゅうせんななひゃくにじゅうさんドル。
         前日比プラス、ひゃくよんじゅうきゅうドル、れいてんさんパーセント上がりました。エスアンドピーゴヒャクは、…」 */
 export function voicePlanUS({ dow = null, idx = [] } = {}) {
-  const out = ['p_us_intro', GAP.l];
+  const out = ['p_us_prev', GAP.s];
   let body = false;
   if (dow && dow.price != null) {
     const price = dollarTokens(dow.price, true);
@@ -136,6 +136,11 @@ export function voicePlanUS({ dow = null, idx = [] } = {}) {
   }
   return body ? out : [];
 }
+
+// 朝8:30の読み上げは、文の間の休みを短めにして、すらすら読む
+export const tighten = (plan) => plan.map((t) => (typeof t === 'number' ? t * 0.7 : t));
+// 米国市場の前に読むもの（今日の日付・記念日のひとこと）とつなぐ。body が空なら、先に読むものだけ
+export const morningPlan = (pre, body) => tighten([...pre.flatMap((x) => [...x, 0.4]), ...body]);
 
 /* 個別株：銘柄名の部品のファイル名（tools/gen-voice.py の name_key と同じ決まり） */
 export const nameClip = (code) => 'n_' + [...code].map((c) => (/[A-Za-z0-9-]/.test(c) ? c : `_${c.charCodeAt(0).toString(16).padStart(2, '0')}`)).join('');
@@ -193,16 +198,26 @@ function edges(x) {
 }
 const PAD = Math.round(SR * 0.012);
 const cut = (c, padA, padB) => c.x.subarray(Math.max(0, c.a - (padA ? PAD : 0)), Math.min(c.x.length, c.b + 1 + (padB ? PAD : 0)));
+// 通信や端末の音の仕組みが応答しないまま止まることがあるので、待つ時間に上限を付ける（「読み上げ中」のまま画面が止まらないように）
+const CLIP_WAIT_MS = 12e3;
+const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); };
 async function clip(name) {
   if (cache.has(name)) return cache.get(name);
-  const r = await fetch(`voice/${name}.mp3?v=${CLIP_VER}`);
-  if (!r.ok) throw new Error(`voice ${name} ${r.status}`);
-  const ab = await decode(await r.arrayBuffer());
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const buf = await limit((async () => {
+    const r = await fetch(`voice/${name}.mp3?v=${CLIP_VER}`, ctrl ? { signal: ctrl.signal } : undefined);
+    if (!r.ok) throw new Error(`voice ${name} ${r.status}`);
+    return r.arrayBuffer();
+  })(), CLIP_WAIT_MS).catch((e) => { ctrl?.abort(); throw e; });
+  const ab = await limit(decode(buf), 8e3).catch((e) => { decoder = null; throw e; }); // 次は作り直す
   const c = edges(Float32Array.from(ab.getChannelData(0)));
   if (cache.size > 120) cache.delete(cache.keys().next().value);
   cache.set(name, c);
   return c;
 }
+
+// 時刻ちょうどに鳴らすもの（新年）の部品を、先に読んでおく
+export const preloadVoice = (plan) => Promise.all(plan.filter((t) => typeof t === 'string').map(clip)).then(() => true, () => false);
 
 /* ---------------- 読み上げの前の合図 ----------------
    チェレスタ（オルゴール）のような澄んだ音で、ド・ミ・ソ・ドと軽やかに上がる「ポロロン♪」。
@@ -238,7 +253,11 @@ export function chimePcm() {
   return x; // 最大 1.0（声との音量のつり合いは playVoice で決める）
 }
 
-/* 部品をつなぐ：チャイム → 少し間 → 部品。数字の間（GAP）は無音。間を指定しない部品どうしは XF 秒重ねてつなぐ */
+// 朝8:30用：いつもの合図の余韻に声を重ねて、間を空けずに読み始める
+export const morningChime = () => ({ pcm: chimePcm(), lead: 1.25, gain: 0.5 });
+
+/* 部品をつなぐ：チャイム → 少し間 → 部品。数字の間（GAP）は無音。間を指定しない部品どうしは XF 秒重ねてつなぐ
+   chime：true＝いつもの合図 ／ { pcm, lead, gain, tail }＝合図の余韻に声を重ねる（lead 秒から声。tail は声のあとに重ねる音） */
 function joinPlan(plan, parts, chime) {
   const xf = Math.round(SR * XF);
   const seq = []; // [音, 前と重ねる長さ]
@@ -255,12 +274,15 @@ function joinPlan(plan, parts, chime) {
   let vmax = 0;
   for (const [x] of seq) for (let i = 0; i < x.length; i++) vmax = Math.max(vmax, Math.abs(x[i]));
   const vk = vmax > 0 ? 0.9 / vmax : 1;
-  const head = chime ? chimePcm() : null;
-  const gap = chime ? Math.round(SR * 0.3) : 0;
-  const total = (head ? head.length + gap : 0) + seq.reduce((s, [x, ov]) => s + x.length - ov, 0);
-  const pcm = new Float32Array(total);
-  let o = 0;
-  if (head) { for (let i = 0; i < head.length; i++) pcm[i] = head[i] * 0.5; o = head.length + gap; }
+  const own = chime && chime !== true ? chime : null;
+  const head = own ? own.pcm : chime ? chimePcm() : null;
+  const gain = own ? own.gain : 0.5;
+  let o = own ? Math.round(SR * own.lead) : head ? head.length + Math.round(SR * 0.3) : 0; // 声の始まり
+  const end = o + seq.reduce((s, [x, ov]) => s + x.length - ov, 0);
+  const tailAt = end - Math.round(SR * 0.25);
+  const pcm = new Float32Array(Math.max(end, head ? head.length : 0, own?.tail ? tailAt + own.tail.length : 0));
+  if (head) for (let i = 0; i < head.length; i++) pcm[i] = head[i] * gain * (own && plan.length && i > o ? Math.max(0.45, 1 - 0.55 * (i - o) / (SR * 0.25)) : 1); // 声が始まったら、余韻を下げて聞き取りやすく
+  if (own?.tail) for (let i = 0; i < own.tail.length; i++) pcm[tailAt + i] += own.tail[i] * gain * 0.8;
   for (const [x, ov] of seq) {
     o -= ov;
     for (let i = 0; i < x.length; i++) pcm[o + i] += x[i] * vk;
@@ -307,13 +329,19 @@ export function stopVoice() { playing?.stop(); }
    error：'unavailable'（部品を読めない・この端末で再生の仕組みが使えない）／'not-allowed'（ブラウザが再生を止めた）／'stopped'（止めた） */
 export async function playVoice(plan, { chime = true } = {}) {
   stopVoice();
-  if (!plan || !plan.length) return { ok: false, error: 'unavailable' };
+  const own = chime && chime !== true;
+  if (!plan || (!plan.length && !own)) return { ok: false, error: 'unavailable' }; // 自前の合図だけを鳴らすことはできる
+  // 部品を読み込んでいる間に止めたとき（・次の読み上げが始まったとき）は、鳴らさない
+  let stopped = false;
+  const wait = { stop: () => { stopped = true; if (playing === wait) playing = null; } };
+  playing = wait;
   let parts;
   try {
     const names = [...new Set(plan.filter((t) => typeof t === 'string'))];
     const loaded = await Promise.all(names.map(clip));
     parts = new Map(names.map((n, i) => [n, loaded[i]]));
-  } catch { return { ok: false, error: 'unavailable' }; }
+  } catch { if (playing === wait) playing = null; return { ok: false, error: stopped ? 'stopped' : 'unavailable' }; }
+  if (stopped) return { ok: false, error: 'stopped' };
   const pcm = joinPlan(plan, parts, chime);
   const total = pcm.length;
 

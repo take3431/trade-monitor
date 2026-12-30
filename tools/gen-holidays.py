@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """js/holidays.js（東証・米国市場の休場日／短縮取引日）を作る。
 
-    python3 tools/gen-holidays.py [最終年]   # 既定 2050
+    python3 tools/gen-holidays.py [最終年]   # 既定 2100
 
 東証：祝日法（固定日・ハッピーマンデー・振替休日・国民の休日）と春分/秋分の天文計算式から算出。
       年末年始（12/31〜1/3）はアプリ側で判定する。
@@ -17,7 +17,7 @@ import pathlib
 import sys
 
 FIRST = 2025
-LAST = int(sys.argv[1]) if len(sys.argv) > 1 else 2050
+LAST = int(sys.argv[1]) if len(sys.argv) > 1 else 2100
 D = dt.date
 day = dt.timedelta(days=1)
 
@@ -37,8 +37,9 @@ def last_weekday(y, m, wd):
 def jp_named(y):
     """{日付: 祝日名}（土日も含む。年末年始は別）"""
     k = y - 1980
-    spring = math.floor(20.8431 + 0.242194 * k - math.floor(k / 4))
-    autumn = math.floor(23.2488 + 0.242194 * k - math.floor(k / 4))
+    # 係数は 1980〜2099年 と 2100〜2150年 で違う（2100年はうるう年ではないため）
+    spring = math.floor((20.8431 if y < 2100 else 21.8510) + 0.242194 * k - math.floor(k / 4))
+    autumn = math.floor((23.2488 if y < 2100 else 24.2488) + 0.242194 * k - math.floor(k / 4))
     h = {D(y, 1, 1): '元日', nth_weekday(y, 1, 0, 2): '成人の日', D(y, 2, 11): '建国記念の日', D(y, 2, 23): '天皇誕生日',
          D(y, 3, spring): '春分の日', D(y, 4, 29): '昭和の日', D(y, 5, 3): '憲法記念日', D(y, 5, 4): 'みどりの日',
          D(y, 5, 5): 'こどもの日', nth_weekday(y, 7, 0, 3): '海の日', D(y, 8, 11): '山の日', nth_weekday(y, 9, 0, 3): '敬老の日',

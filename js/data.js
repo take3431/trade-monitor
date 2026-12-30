@@ -9,8 +9,8 @@
 //     使わない「調整後終値（adjclose）」は取得しない（includeAdjustedClose=false、日足10年分で約2割軽くなる）。
 //  3. 優先度付きキュー：表示中 > 次の銘柄 > 裏での先回り取得 の順に通信し、同時通信数を制限する。
 //  4. 保存済みデータは古くても必ず表示し（stale-while-revalidate）、裏で更新する。
-import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261223035022';
-import { yahooSymbol, marketOfCode } from './names.js?v=20261223035022';
+import { isFresh, dayKey, dataLive, justOpened, awaitingToday } from './market.js?v=20261230134148';
+import { yahooSymbol, marketOfCode } from './names.js?v=20261230134148';
 
 // Yahoo のシンボル（日本株は .T を付ける。米国株はそのまま）
 const ySym = yahooSymbol;
@@ -232,7 +232,7 @@ function checkLeader() {
     if (document.hidden) {
       if (mine) localStorage.removeItem(LEADER_KEY); // 裏に回ったら、すぐに譲る
       leader = false;
-    } else if (mine || !cur || now - cur.t > 10e3) {
+    } else if (mine || !cur || Math.abs(now - cur.t) > 10e3) { // 時計が戻って印が未来の時刻になっても、引き継げるように
       localStorage.setItem(LEADER_KEY, JSON.stringify({ id: TAB_ID, t: now }));
       if (!leader) loadCool(); // 通信役を引き継いだら、前の通信役が止めていた分も守る
       leader = true;
@@ -525,6 +525,7 @@ function pump() {
     }
   }
   const now = Date.now();
+  if (lastStart > now) { lastStart = now; starts.length = 0; } // 端末の時計が戻ったとき、長く待ち続けないように
   if (softHold > now && queue[0].prio !== PRIO.show) {
     while (queue.length && queue[0].prio !== PRIO.show) queue.shift().reject(quietError('通信を控えています', 'cooling'));
     if (!queue.length) return;

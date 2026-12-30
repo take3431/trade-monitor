@@ -2,6 +2,8 @@
    ・一定時間ごとに、表示中の項目が上へ抜けながら消え、次の項目が下から上がってきて定位置に収まる
      （最後の項目の次は最初の項目。いつも「下から上へ」なので、ループでも巻き戻らない）
    ・マウスを乗せている間・タブが裏に回っている間は止め、戻ったら残りの時間から再開する
+     （マウスを10秒動かさなければ、乗せたままでも動き出す。置きっぱなしのマウスでずっと止まらないように）
+   ・check() を1秒ごとに呼ぶと、止まったままになっていないかを確かめて動かし直す
    ・中身の作り方（render）と項目の配列は外から渡す。項目はいつでも差し替えられる（setItems）
    ・自動で切り替えない使い方もできる（interval: 0 にして、next() を外から呼ぶ）
 
@@ -11,6 +13,7 @@
      r.refresh();   // 表示中の項目の中身だけを描き直す（数値の更新など。動かさない）
      r.next();      // 次の項目へ（自動の切り替えも、ここから数え直す）
    見た目（動き・位置）は CSS の .rot-* で決める。 */
+const HOVER_MS = 10e3; // マウスを動かさずに乗せたままのとき、止めておく長さ
 export class Rotator {
   constructor(el, { interval = 5000, render, duration = 700 } = {}) {
     this.el = el;
@@ -28,7 +31,10 @@ export class Rotator {
     el.classList.add('rot');
     this.fitDuration();
     // マウスを乗せたら止める（タッチの「乗せた扱い」では止めない：指を離した後も止まったままにならないように）
-    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.hold('hover'); });
+    this.hoverAt = 0;
+    const hover = (e) => { if (e.pointerType !== 'mouse') return; this.hoverAt = Date.now(); if (!this.holds.has('hover')) this.hold('hover'); };
+    el.addEventListener('pointerenter', hover);
+    el.addEventListener('pointermove', hover);
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.release('hover'); });
     this.onVis = () => (document.hidden ? this.hold('hidden') : this.release('hidden'));
     document.addEventListener('visibilitychange', this.onVis);
@@ -64,7 +70,7 @@ export class Rotator {
 
   // 表示中の項目の中身だけを描き直す（数値が変わったときなど）
   refresh() {
-    if (this.cur && this.items[this.index] !== undefined) this.render(this.items[this.index], this.cur);
+    if (this.cur && this.items[this.index] !== undefined) this.paint(this.items[this.index], this.cur);
   }
 
   next() {
@@ -81,15 +87,28 @@ export class Rotator {
   }
   release(reason) {
     if (!this.holds.delete(reason) || this.holds.size) return;
-    this.schedule(this.left || this.interval);
+    this.schedule(Math.min(this.left || this.interval, this.interval)); // 止めている間に時計が変わっても、間隔より長く待たない
   }
+
+  /* 止まったままになっていないかを確かめる（1秒ごとに呼ぶ）。
+     「止める」「再開する」はブラウザからの知らせ（マウスが離れた・画面に戻った）で切り替えるが、知らせが来ないことがある
+     （端末の復帰直後、表示位置が変わったとき、マウスを乗せたまま離席したとき など）。今の実際の状態に合わせ直す */
+  check(now = Date.now()) {
+    if (document.hidden) { if (!this.holds.has('hidden')) this.hold('hidden'); } else if (this.holds.has('hidden')) this.release('hidden');
+    if (this.holds.has('hover') && (Math.abs(now - this.hoverAt) > HOVER_MS || !this.el.matches(':hover'))) this.release('hover');
+    if (!this.interval || this.items.length < 2 || this.holds.size) return;
+    if (!this.timer || now - this.dueAt > 2000 || this.dueAt - now > this.interval + 1000) this.next(); // 時刻を過ぎても動いていない・時計が変わった
+  }
+
+  // 1つの項目の描画に失敗しても、切り替えは続ける
+  paint(item, node) { try { this.render(item, node); } catch (e) { console.warn('ticker', e); } }
 
   show(i, animate) {
     const item = this.items[i];
     this.index = i;
     const node = document.createElement('div');
     node.className = 'rot-item';
-    this.render(item, node);
+    this.paint(item, node);
     const old = this.cur;
     this.cur = node;
     if (!animate || !old || matchMedia('(prefers-reduced-motion: reduce)').matches) {
