@@ -9,6 +9,8 @@
 
 // 部品の版。部品を作り直したときだけ上げる（アプリの更新のたびに部品を読み直さず、ブラウザの保存分を使う）
 const CLIP_VER = '6';
+const SAY_VER = '2'; // お知らせの部品（日付 dt・曜日 dw・祝日や新年 g_）の版
+const verOf = (name) => (/^(dt|dw|g_)/.test(name) ? `${CLIP_VER}.${SAY_VER}` : CLIP_VER);
 const SR = 24000;            // 部品・再生の標本化周波数（tools/gen-voice.py の SR と同じ）
 const GAP = { s: 0.15, m: 0.25, l: 0.45 }; // 読点（「〜は、」のあと）・読点（金額と率の間）・句点の間（秒）
 // 間を指定しない部品どうし（「ごまんいっせん」＋「じゅうよえん」、「〜パーセント」＋「上がりました」）は、続けて読んだ声から
@@ -137,8 +139,8 @@ export function voicePlanUS({ dow = null, idx = [] } = {}) {
   return body ? out : [];
 }
 
-// 朝8:30の読み上げは、文の間の休みを短めにして、すらすら読む
-export const tighten = (plan) => plan.map((t) => (typeof t === 'number' ? t * 0.7 : t));
+// 朝8:30の読み上げは、文の間の休みを少し短めにする（詰めすぎると機械的に聞こえる）
+export const tighten = (plan) => plan.map((t) => (typeof t === 'number' ? t * 0.85 : t));
 // 米国市場の前に読むもの（今日の日付・記念日のひとこと）とつなぐ。body が空なら、先に読むものだけ
 export const morningPlan = (pre, body) => tighten([...pre.flatMap((x) => [...x, 0.4]), ...body]);
 
@@ -205,7 +207,7 @@ async function clip(name) {
   if (cache.has(name)) return cache.get(name);
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const buf = await limit((async () => {
-    const r = await fetch(`voice/${name}.mp3?v=${CLIP_VER}`, ctrl ? { signal: ctrl.signal } : undefined);
+    const r = await fetch(`voice/${name}.mp3?v=${verOf(name)}`, ctrl ? { signal: ctrl.signal } : undefined);
     if (!r.ok) throw new Error(`voice ${name} ${r.status}`);
     return r.arrayBuffer();
   })(), CLIP_WAIT_MS).catch((e) => { ctrl?.abort(); throw e; });

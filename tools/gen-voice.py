@@ -224,8 +224,9 @@ def spoken_name(name, kana='', code=''):
     return kana_words(unicodedata.normalize('NFKC', n))
 
 
-# お知らせの声の調子：(スタイル ID, 速さ, 高さ, 抑揚)。祝日は柔らかく、新年は明るく弾んで
-TONES = {'warm': (29, 1.0, 0.0, 1.15), 'joy': (29, 1.06, 0.03, 1.4), 'joy0': (29, 1.0, 0.04, 1.5), 'joy1': (29, 1.05, 0.05, 1.55), 'joy2': (29, 1.1, 0.03, 1.45)}
+# お知らせの声の調子：(スタイル ID, 速さ, 高さ, 抑揚)。高さ・抑揚をいじると機械的に聞こえるので、そのままの声で
+#   news：日付・曜日 ／ warm：祝日・記念日（どちらも、ほかの読み上げと同じアナウンスの声）／ joy：新年（明るめのノーマルの声）
+TONES = {'news': (30, 1.0, 0.0, 1.0), 'warm': (30, 1.0, 0.0, 1.0), 'joy': (29, 1.0, 0.0, 1.0)}
 # お知らせの文のうち、VOICEVOX が読み違える所の読み
 SAY_FIXES = [('日本国憲法', 'ニホンコクケンポウ'), ('日本の', 'ニホンの'), ('少しだけ体を', '少しだけカラダを')]
 
@@ -236,9 +237,15 @@ def greetings():
     r = subprocess.run(['node', '--input-type=module', '-e', f"import('{js}').then((m) => console.log(JSON.stringify(m.greetingClips())))"], capture_output=True, text=True, check=True)
     out = {}
     for name, text, tone in json.loads(r.stdout):
-        for a, b in SAY_FIXES:
-            text = text.replace(a, b)
-        out[name] = (text, 'all', tone if tone in TONES else None)
+        for x, y in SAY_FIXES:
+            text = text.replace(x, y)
+        # 日付と曜日は、続けて読んだ文（「本日12月30日、水曜日です。」）から、間の所で切り分ける（別々に読むと、曜日で声の高さが文の始めに戻ってしまう）
+        if tone == 'date':
+            out[name] = (text + '水曜日です。', 'before', 'say:news')
+        elif tone == 'dow':
+            out[name] = ('本日12月30日、' + text, 'after', 'say:news')
+        else:
+            out[name] = (text, 'all', f'say:{tone}')
     return out
 
 
@@ -362,12 +369,97 @@ def scale(p, k):
         pm.vowel_length *= k
 
 
+# ---------------- お知らせの文を、人が読むときの区切り・アクセントに直す ----------------
+# VOICEVOX は「感謝／しましょう」「ジュウ／イチ／ニチ」のように細かく区切るので、ひと続きに読む所をまとめる
+JOIN_AFTER = ('シマショオ', 'シマセンカ', 'ミマショオ', 'ミマセンカ', 'ナリマス', 'アリマス', 'サレマシタ', 'シチャイマスヨ', 'イマス', 'イマスネ', 'ヨオニ',
+              'シテ', 'ツキマショオ', 'スル', 'キソオデス', 'シテミマセンカ', 'ウィイク')
+DAY_ACCENT = {'ジュウイチニチ': 0, 'ジュウニニチ': 0, 'ジュウサンニチ': 0, 'ジュウゴニチ': 3, 'ジュウロクニチ': 0, 'ジュウシチニチ': 0, 'ジュウハチニチ': 0, 'ジュウクニチ': 3,
+              'サンジュウニチ': 3, 'サンジュウイチニチ': 1}
+# VOICEVOX のアクセントが日常の言い方と違う語（0 は平板）
+SAY_ACCENT = {'オシゴト': 0, 'オツカレサマデス': 7, 'オヤスミデス': 5, 'ヘビドシ': 0, 'イヌドシ': 0, 'イノシシドシ': 0, 'イッポオ': 1, 'ダイイッポオ': 3, 'イッポイッポ': 1}
+
+
+def refine(aps):
+    """句をまとめ、アクセントを直す（音の高さ・長さは、このあと付け直す）"""
+    from voicevox_core import AccentPhrase
+
+    def join(a, b, accent):
+        return AccentPhrase(moras=a.moras + b.moras, accent=accent, pause_mora=b.pause_mora, is_interrogative=b.is_interrogative)
+
+    def flat(p):
+        return p.accent >= len(p.moras)
+    out = []
+    for p in aps:
+        t = ptext(p)
+        q = out[-1] if out else None
+        if q is not None and q.pause_mora is None:
+            u = ptext(q)
+            n = len(q.moras)
+            if u.endswith('ノ') and t.startswith('ヒデス') and flat(q) or u.endswith(('タ', 'ル')) and t.startswith(('ヒデス', 'ヒデモ')) and flat(q):
+                out[-1] = join(q, p, n + 1)          # 〜の日です（平板の語のあとは「ヒ」が高い）
+                continue
+            if u.endswith('ノ') and t.startswith('ヒデス') or t in JOIN_AFTER and (flat(q) or t != 'ナリマス'):
+                out[-1] = join(q, p, n + p.accent if flat(q) else q.accent)
+                continue
+            if u in ('ジュウ', 'ニジュウ', 'サンジュウ') and t.endswith(('ニチ', 'カ')):   # 日にち
+                x = join(q, p, 1)
+                if ptext(x) in DAY_ACCENT:
+                    x.accent = DAY_ACCENT[ptext(x)] or len(x.moras)
+                out[-1] = x
+                continue
+            if u.startswith(('ニセン', 'センキュウヒャク')) or u == 'セン' and t == 'キュウヒャク':   # 西暦：「二千／二十七年」のように、最後のアクセントだけを立てる
+                if t.endswith(('ネン', 'ネンノ', 'ジュウ', 'ヒャク')):
+                    out[-1] = join(q, p, n + p.accent)
+                    continue
+        out.append(p)
+    for p in out:
+        a = SAY_ACCENT.get(ptext(p), DAY_ACCENT.get(ptext(p)))
+        if a is not None:
+            p.accent = a or len(p.moras)
+    return out
+
+
+def voice_of(aps, style, pitch=0.0, inton=1.0):
+    from voicevox_core import AudioQuery
+    q = AudioQuery.from_accent_phrases(aps)
+    q.speed_scale = 1.0
+    q.pitch_scale = pitch
+    q.intonation_scale = inton
+    q.pre_phoneme_length = 0.1
+    q.post_phoneme_length = 0.1
+    q.output_sampling_rate = SR
+    with wave.open(io.BytesIO(syn.synthesis(q, style))) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
+
+
+SENTENCE_GAP = 0.32   # 文と文の間（秒）
+
+
+def say(text, part, tone):
+    """お知らせの1本分。1文ずつ読ませて（文の終わりで声がきちんと下がり、次の文で自然に戻る）、間を空けてつなぐ"""
+    import re
+    style, speed, pitch, inton = TONES[tone]
+    xs = []
+    for sent in re.findall(r'[^。！？]+[。！？]', text):
+        aps = syn.replace_mora_data(refine(syn.create_accent_phrases(sent, style)), style)
+        for p in aps:
+            scale(p, 1 / speed)
+        x = voice_of(aps, style, pitch, inton)
+        if part != 'all':            # 読点の間の真ん中で切る
+            i = next(i for i, p in enumerate(aps) if p.pause_mora is not None)
+            f = frames(0.1) + sum(sum(mora_frames(m) for m in p.moras) for p in aps[:i + 1]) + frames(pause_len(aps[i])) // 2
+            x = x[:f * 256] if part == 'before' else x[f * 256:]
+        xs += [trim(x, SR), np.zeros(int(SR * SENTENCE_GAP))]
+    return np.concatenate(xs[:-1])
+
+
 def render(item):
     from voicevox_core import AudioQuery
     name, spec = item
     text, part, how = spec[:3]
     bitrate = spec[3] if len(spec) > 3 else BITRATE
-    style, speed, pitch, inton = TONES.get(how, (STYLE, SPEED, 0.0, 1.0))
+    if how and how.startswith('say:'):
+        return encode(name, say(text, part, how[4:]), SR, bitrate)
     if how == 'cont':
         # 前の部分（「5万1千」）と続きの部分（「Z円。」）の句を並べ、全体で抑揚・長さを付け直して、続きの部分を切り出す
         head = merge_num(syn.create_accent_phrases(text[0], STYLE))
@@ -377,19 +469,17 @@ def render(item):
         aps = syn.replace_mora_data(head + tail, STYLE)
         cut_at = len(head)
     else:
-        aps = syn.create_accent_phrases(text, style)
+        aps = syn.create_accent_phrases(text, STYLE)
         if how == 'num':
             aps = syn.replace_mora_data(merge_num(aps), STYLE)   # まとめた句の抑揚・長さを付け直す
     for p in aps:
-        scale(p, 1 / speed)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
+        scale(p, 1 / SPEED)    # 話す速さは長さで決める（切り出す位置をフレーム単位で正確に出すため）
     q = AudioQuery.from_accent_phrases(aps)
     q.speed_scale = 1.0
-    q.pitch_scale = pitch
-    q.intonation_scale = inton
     q.pre_phoneme_length = 0.1
     q.post_phoneme_length = 0.1
     q.output_sampling_rate = SR
-    wav = syn.synthesis(q, style)
+    wav = syn.synthesis(q, STYLE)
     with wave.open(io.BytesIO(wav)) as w:                           # 16bit・モノラルの WAV
         sr = w.getframerate()
         x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').astype(np.float64)
@@ -410,6 +500,10 @@ def render(item):
             x = x[at - fade // 2:].copy()
             x[:fade] *= np.linspace(0, 1, fade)
     x = trim(x, sr, cut_start=part == 'tail', cut_end=part == 'head')
+    return encode(name, x, sr, bitrate)
+
+
+def encode(name, x, sr, bitrate):
     # 声の大きさをそろえる：声のある部分の実効値を一定に。ピークは 0.95 まで
     voiced = x[np.abs(x) > np.abs(x).max() * 0.05]
     rms = np.sqrt(np.mean(voiced ** 2)) if len(voiced) else 1
