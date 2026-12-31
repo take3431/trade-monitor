@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231095242';
-import * as D from './data.js?v=20261231095242';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231095242';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231095242';
-import { Rotator } from './ticker.js?v=20261231095242';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231095242';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231095242';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231095242';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231095242';
+import * as M from './market.js?v=20261231101036';
+import * as D from './data.js?v=20261231101036';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231101036';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231101036';
+import { Rotator } from './ticker.js?v=20261231101036';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231101036';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231101036';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231101036';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231101036';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -274,11 +274,11 @@ const saveList = () => { listVer++; save(KEY.list, list); if (st.settingsOpen) s
 const neededTfs = () => [...new Set([settings.leftTf, settings.rightTf])];
 
 // 画面オフ（scrTick）：off＝暗くしている間、touchAt＝最後に触った時刻
-const scr = { off: false, touchAt: Date.now(), swallow: false, x: null, y: 0, alertAt: 0 };
+const scr = { off: false, touchAt: Date.now(), swallow: false, x: null, y: 0, alertAt: 0, now: null }; // now：「今すぐ消す」で暗くしている間 { mute：音も止めるか, sched：決めた時間帯に入ったか }
 // 画面を見ていない間（裏に回っている・画面オフ）：切り替え・表示のための通信をしない
 const resting = () => document.hidden || scr.off;
 // 画面オフの間、音・通知も止めるか（チャイム・読み上げ・株価アラートのすべて）
-const muted = () => scr.off && settings.scr.mute;
+const muted = () => scr.off && (scr.now ? scr.now.mute : settings.scr.mute);
 /* 音が重ならないようにする（このタブの中でも、ほかのタブとも）。鳴らし始めるときに呼ぶ。
    ・voice（読み上げ）：鳴っている市場のチャイムを止める ／ bell（市場のチャイム）・alert（株価アラート）：読み上げを止める
    ・ほかのタブで鳴っている音も止める（あとから鳴ったほうだけを残す。株価アラートの音は、株価アラート以外では止めない） */
@@ -1682,14 +1682,16 @@ function scrInTime(now, { on, from, to } = settings.scr) {
   const a = minOf(from), b = minOf(to), { min } = M.jst(now);
   return on && a !== b && (a < b ? min >= a && min < b : min >= a || min < b);
 }
-function setScreenOff(off) {
+function setScreenOff(off, now = null) {
   if (scr.off === off) return;
+  const wasMuted = muted();
   scr.off = off;
+  scr.now = off ? now : null;
   scr.x = null;
   $('scrOff').classList.toggle('on', off);
   document.documentElement.classList.toggle('scr-off', off);
   document.documentElement.classList.toggle('scr-mute', muted());
-  try { if (off) sessionStorage.setItem(SCR_KEY, '1'); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
+  try { if (off) sessionStorage.setItem(SCR_KEY, now ? (now.mute ? 'now-mute' : 'now') : '1'); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
   applyLook();
   keepAwake();
   if (off && muted()) { hush(); stopAlarm(); } // 鳴っている途中の音も止める
@@ -1699,14 +1701,15 @@ function setScreenOff(off) {
   tkCheckAt = 0; // ティッカーも、更新の時期が来ていればすぐ最新に
   if (!st.settingsOpen && st.code && !document.hidden) show(st.code, { keep: true });
   // 止めていたアラートの確認：古くなった銘柄だけを、まとめて最新にする
-  const al = settings.scr.mute && !DEMO ? list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code) : [];
+  const al = wasMuted && !DEMO ? list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code) : [];
   if (al.length) setTimeout(() => { if (!scr.off) D.refreshBatch(al, { max: 100 }).catch(() => {}); }, 3000);
   renderCountdown();
 }
 function scrTick(now) {
   const inTime = scrInTime(now);
   if (scr.touchAt > now) scr.touchAt = now; // 端末の時計が戻ったとき
-  if (scr.off ? !inTime : inTime && now - scr.touchAt >= settings.scr.min * 60e3) setScreenOff(!scr.off);
+  if (scr.now && inTime) scr.now.sched = true; // 「今すぐ消す」のまま決めた時間帯に入ったら、その終わりの時刻に明るくする
+  if (scr.off ? !inTime && (!scr.now || scr.now.sched) : inTime && now - scr.touchAt >= settings.scr.min * 60e3) setScreenOff(!scr.off);
   if (!scr.off || muted() || DEMO || now - scr.alertAt < 5 * 60e3) return;
   scr.alertAt = now;
   const codes = list.filter((x) => x.alertOn && x.alertPrice && M.dataLive(now, marketOf(x.code))).map((x) => x.code)
@@ -1898,8 +1901,14 @@ function formValues() {
   s.colorMode = COLOR_MODES.includes($('selColor').value) ? $('selColor').value : 'jp'; s.font = $('segFont').dataset.v;
   return s;
 }
-const scrDisable = () => ['scrTimeRow', 'scrMinRow', 'scrMuteRow'].forEach((id) => $(id).classList.toggle('off', !$('chkScr').checked));
+const scrDisable = () => ['scrTimeRow', 'scrMinRow'].forEach((id) => $(id).classList.toggle('off', !$('chkScr').checked));
 $('chkScr').addEventListener('change', scrDisable);
+// 今すぐ消す：時間帯の設定が OFF でも使える。触るまで暗いまま。変えかけの設定が無ければ、株価・チャート画面に戻しておく
+$('btnScrNow').addEventListener('click', () => {
+  const mute = $('chkScrMute').checked;
+  if ($('btnSave').hidden) closeSettings(false);
+  setScreenOff(true, { mute, sched: false });
+});
 function readSettings() { Object.assign(settings, formValues()); }
 function fillTa(ta) {
   for (const tf of TF_KEYS) for (let i = 0; i < 3; i++) $(`taMa${tf}${i}`).value = ta.ma[tf][i];
@@ -3466,7 +3475,7 @@ loadDict().then(() => {
   for (const x of list) if (!x.name) { const n = lookupName(x.code); if (n) { x.name = n; changed = true; } }
   if (changed) saveList();
 });
-try { if (sessionStorage.getItem(SCR_KEY) && scrInTime(Date.now())) setScreenOff(true); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
+try { const k = sessionStorage.getItem(SCR_KEY); if (k?.startsWith('now')) setScreenOff(true, { mute: k === 'now-mute', sched: false }); else if (k && scrInTime(Date.now())) setScreenOff(true); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
 applyLook();
 applyData();
 rebuildCharts();

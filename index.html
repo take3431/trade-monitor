@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261231095242">
+<meta name="app-version" content="20261231101036">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261231095242">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261231095242"></script>
-<script type="module" src="js/gate.js?v=20261231095242"></script>
+<link rel="stylesheet" href="css/style.css?v=20261231101036">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261231101036"></script>
+<script type="module" src="js/gate.js?v=20261231101036"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -189,6 +189,7 @@
         </label>
         <div class="row">文字サイズ<div class="seg sm" id="segFont"><button data-v="l">大</button><button data-v="m">中</button><button data-v="s">小</button></div></div>
         <label class="row">画面スリープ防止<span class="switch"><input type="checkbox" id="chkWake"><i></i></span></label>
+        <div class="row">画面をすぐに消す<button type="button" class="btn sm nw" id="btnScrNow">今すぐ消す</button></div>
         <label class="row">画面オフ（時間指定）<span class="switch"><input type="checkbox" id="chkScr"><i></i></span></label>
         <div class="row" id="scrTimeRow"><span class="nw">時間帯</span><span class="spk-times scr-times"><input type="time" id="scrFrom" aria-label="暗くする時刻">〜<input type="time" id="scrTo" aria-label="明るくする時刻"></span></div>
         <label class="row" id="scrMinRow">触ってから暗くなるまで
