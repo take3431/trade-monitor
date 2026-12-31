@@ -9,6 +9,7 @@
     voicevox_onnxruntime-linux-x64-1.23.2/   VOICEVOX/onnxruntime-builder のリリース
     open_jtalk_dic_utf_8-1.11/               r9y9/open_jtalk のリリース（v1.11.1）
     models/6.vvm                             VOICEVOX/voicevox_vvm のリリース（0.17.1）
+    models/14.vvm                            同上（新年の声：満別花丸「元気」。クレジット「VOICEVOX:満別花丸」、規約：https://100hanamaru.wixsite.com/manbetsu-hanamaru/rule）
     pip install voicevox_core-0.17.1-cp310-abi3-manylinux_2_34_x86_64.whl numpy   # VOICEVOX/voicevox_core のリリース。ffmpeg と node も必要
     VOICEVOX_DIR=… python3 tools/gen-voice.py
 
@@ -225,8 +226,8 @@ def spoken_name(name, kana='', code=''):
 
 
 # お知らせの声の調子：(スタイル ID, 速さ, 高さ, 抑揚)。高さ・抑揚をいじると機械的に聞こえるので、そのままの声で
-#   news：日付・曜日 ／ warm：祝日・記念日（どちらも、ほかの読み上げと同じアナウンスの声）／ joy：新年（明るめのノーマルの声）
-TONES = {'news': (30, 1.0, 0.0, 1.0), 'warm': (30, 1.0, 0.0, 1.0), 'joy': (29, 1.0, 0.0, 1.0)}
+#   news：日付・曜日 ／ warm：祝日・記念日（どちらも、ほかの読み上げと同じアナウンスの声）／ joy：新年（満別花丸「元気」。明るく元気な声）
+TONES = {'news': (30, 1.0, 0.0, 1.0), 'warm': (30, 1.0, 0.0, 1.0), 'joy': (int(os.environ.get('JOY', '70')), 1.0, 0.0, 1.0)}
 # お知らせの文のうち、VOICEVOX が読み違える所の読み
 SAY_FIXES = [('日本国憲法', 'ニホンコクケンポウ'), ('日本の', 'ニホンの'), ('少しだけ体を', '少しだけカラダを')]
 
@@ -300,13 +301,17 @@ syn = None
 RATE = SR / 256    # VOICEVOX の1フレーム（音の長さは、音素ごとにフレーム数に丸めて合成される）
 
 
+MODELS = os.environ.get('MODELS', '6.vvm,14.vvm').split(',')   # 6：No.7 ／ 14：満別花丸（新年の声だけ）
+
+
 def init():
     global syn
     from voicevox_core.blocking import Onnxruntime, OpenJtalk, Synthesizer, VoiceModelFile
     ort = Onnxruntime.load_once(filename=str(VV / 'voicevox_onnxruntime-linux-x64-1.23.2/lib/libvoicevox_onnxruntime.so.1.23.2'))
     syn = Synthesizer(ort, OpenJtalk(str(VV / 'open_jtalk_dic_utf_8-1.11')), cpu_num_threads=1)
-    with VoiceModelFile.open(str(VV / 'models/6.vvm')) as m:
-        syn.load_voice_model(m)
+    for f in MODELS:
+        with VoiceModelFile.open(str(VV / 'models' / f)) as m:
+            syn.load_voice_model(m)
 
 
 def ptext(p):

@@ -172,14 +172,17 @@ const NY_RUN = [
   [0, 5, 9, 12, 9, 14, 17], [4, 7, 12, 7, 14, 12, 19], [0, 4, 0, 7, 4, 12, 16],
 ];
 function newYearChime(y) {
-  const root = [60, 62, 63, 65, 67][y % 5], inst = ['box', 'wood', 'koto'][y % 3];
+  const root = [65, 67, 68, 70, 72][y % 5], inst = ['box', 'wood', 'koto'][y % 3];
   const n = [];
-  NY_RUN[y % 7].forEach((s, i) => { n.push([inst, root + s, i * 0.13, 0.45 + i * 0.07]); if (i % 2 === 0) n.push(['wood', root - 12 + (i % 4 ? 7 : 0), i * 0.13, 0.4]); }); // だんだん大きく
-  const at = 1.0;
-  [[-12, 0.7], [0, 0.6], [4, 0.5], [7, 0.5], [12, 0.7]].forEach(([s, v], i) => n.push([i === 0 ? 'pad' : 'bell', root + s, at + i * 0.012, v]));
-  [16, 19, 24].forEach((s, i) => n.push(['box', root + s, at + 0.12 + i * 0.09, 0.3])); // きらきら
+  NY_RUN[y % 7].forEach((s, i) => {
+    n.push([inst, root + s, i * 0.12, 0.5 + i * 0.07], ['bell', root + s + 12, i * 0.12, 0.12 + i * 0.03]); // だんだん大きく。1オクターブ上の鈴を重ねて明るく
+    if (i % 2 === 0) n.push(['wood', root - 12 + (i % 4 ? 7 : 0), i * 0.12, 0.35]);
+  });
+  const at = 0.94;
+  [[-12, 0.35], [0, 0.55], [4, 0.55], [7, 0.55], [12, 0.75], [16, 0.35]].forEach(([s, v], i) => n.push([i === 0 ? 'pad' : 'bell', root + s, at + i * 0.012, v]));
+  [16, 19, 24, 28].forEach((s, i) => n.push(['box', root + s, at + 0.1 + i * 0.08, 0.38])); // きらきら
   // 声のあとに、小さく「きらりん」
-  return { lead: 1.55, n, tail: [12, 16, 19, 24].map((s, i) => ['box', root + s, i * 0.085, 0.5]) };
+  return { lead: 1.5, n, bells: [0, 0.24, 0.48, 0.72, at, at + 0.12, at + 0.24], tail: [12, 16, 19, 24, 28].map((s, i) => ['box', root + s, i * 0.085, 0.5]) };
 }
 function mix(notes, bells, sec) {
   const x = new Float32Array(Math.round(SR * sec));
@@ -200,5 +203,5 @@ export function renderChime(key, y) {
   const c = key === 'newyear' ? newYearChime(y) : CHIMES[key];
   if (!c) return null;
   const end = Math.max(...c.n.map((x) => x[2]));
-  return { pcm: mix(c.n, c.bells, end + 2.4), lead: c.lead, gain: key === 'newyear' ? 0.6 : 0.42, tail: c.tail ? mix(c.tail, null, 1.9) : null };
+  return { pcm: mix(c.n, c.bells, end + 2.4), lead: c.lead, gain: key === 'newyear' ? 0.64 : 0.42, tail: c.tail ? mix(c.tail, null, 1.9) : null };
 }

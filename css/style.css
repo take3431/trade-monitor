@@ -891,3 +891,12 @@ body:not(.in-settings) .topbar .brand { display: none; }
 #listBody tr.far { display: none; }
 table.list tbody.lw-sp td { padding: 0; border: 0; }
 .ov-grid.many .ov-tile { content-visibility: auto; contain-intrinsic-size: auto var(--tile-h, 8.2rem); }
+
+/* ================= 画面オフ（時間指定） ================= */
+.scr-times { align-items: center; flex-wrap: nowrap; }
+.scr-times input { width: 5.6rem; min-width: 0; text-align: center; }
+.scr-times input::-webkit-calendar-picker-indicator { display: none; } /* 狭い画面でも2つ並ぶように（押せば選べる） */
+.scr-cover { position: fixed; inset: 0; min-height: 100lvh; z-index: 55; background: #000; opacity: 0; visibility: hidden; touch-action: none; } /* 株価アラートのカード（60）だけは上に出す */
+.scr-cover.on { opacity: 1; visibility: visible; cursor: none; transition: opacity 1s; }
+html.scr-off, html.scr-off body { background: #000; }
+html.scr-off dialog, html.scr-off dialog::backdrop { visibility: hidden; }

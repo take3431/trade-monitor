@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231084912';
-import * as D from './data.js?v=20261231084912';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231084912';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231084912';
-import { Rotator } from './ticker.js?v=20261231084912';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231084912';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231084912';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231084912';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231084912';
+import * as M from './market.js?v=20261231092732';
+import * as D from './data.js?v=20261231092732';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231092732';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231092732';
+import { Rotator } from './ticker.js?v=20261231092732';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231092732';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231092732';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231092732';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231092732';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -29,6 +29,7 @@ const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて�
    銘柄の選び方・データの取り方はティッカーと同じ（指数は別枠。まとめて取得に相乗りさせる） */
 const BOARD_DEFAULT = ['^N225', '1306', '^DJI', '^GSPC', '^IXIC', '^SOX'];
 const BOARD_MAX = 8; // 遠くからでも読める大きさで1画面に収まる数
+const SCR_MINS = [1, 2, 3, 5, 10, 15, 30]; // 画面オフ：最後に触ってから暗くするまで（分）の選択肢
 const BOARD_SEC_MIN = 3; // 指数ボードを出しておく秒数の下限
 const TK_SECS = [1, 2, 3, 5, 10, 15, 20, 25, 30]; // 切り替え間隔の選択肢（秒）。ほかの秒数（1〜300秒）はカスタムで入力
 const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上部（上のバー）／下部（チャートの下）／非表示
@@ -42,6 +43,7 @@ const DEFAULTS = {
   leftTf: '1d', rightTf: '1mo', leftBars: 126, rightBars: 120,
   ind: { ma: true, bb: false, vol: true },
   theme: 'dark', colorMode: 'jp', font: 'm', wakeLock: true,
+  scr: { on: false, from: '22:00', to: '08:00', min: 3 }, // 画面オフの時間帯と、最後に触ってから暗くするまでの分
   alertPopup: true, alertSound: true, alertSec: 10,
   chimeJP: true, chimeUS: true, chimeSec: 5,
   viewMode: 'all', favs: Array.from({ length: 9 }, () => []),
@@ -114,6 +116,7 @@ function cleanSettings(raw) {
   s.colorMode = COLOR_MODES.includes(raw.colorMode) ? raw.colorMode : 'jp';
   s.font = ['s', 'm', 'l'].includes(raw.font) ? raw.font : 'm';
   s.wakeLock = raw.wakeLock !== undefined ? !!raw.wakeLock : DEFAULTS.wakeLock;
+  s.scr = cleanScr(raw.scr);
   s.alertPopup = raw.alertPopup !== undefined ? !!raw.alertPopup : DEFAULTS.alertPopup;
   s.alertSound = raw.alertSound !== undefined ? !!raw.alertSound : DEFAULTS.alertSound;
   s.alertSec = int(raw.alertSec, 3, 120, DEFAULTS.alertSec);
@@ -185,6 +188,11 @@ function cleanTa(raw) {
   const maOn = [0, 1, 2].map((i) => (typeof raw?.maOn?.[i] === 'boolean' ? raw.maOn[i] : TA_DEFAULT.maOn[i]));
   const bb = { n: Math.round(num(raw?.bb?.n, 2, 200, TA_DEFAULT.bb.n)), k: Math.round(num(raw?.bb?.k, 0.5, 5, TA_DEFAULT.bb.k) * 10) / 10 };
   return { ma, maOn, bb };
+}
+const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanScr(raw) {
+  const d = { on: false, from: '22:00', to: '08:00', min: 3 }, x = raw && typeof raw === 'object' ? raw : {};
+  return { on: x.on === true, from: HM_RE.test(x.from) ? x.from : d.from, to: HM_RE.test(x.to) ? x.to : d.to, min: SCR_MINS.includes(Number(x.min)) ? Number(x.min) : d.min };
 }
 // 登録銘柄とは別枠で、ティッカー・指数ボードに出す銘柄：指数（先物・為替なども）と、主要指数の候補（TOPIX の代わりの 1306 を含む）
 const freeIdx = (code) => isIndex(code) || TK_CHOICES.includes(code);
@@ -265,6 +273,10 @@ let listVer = 0; // 登録銘柄・表示設定が変わるたびに増やす（
 const saveList = () => { listVer++; save(KEY.list, list); if (st.settingsOpen) setTimeout(updateDirty, 0); };
 const neededTfs = () => [...new Set([settings.leftTf, settings.rightTf])];
 
+// 画面オフ（scrTick）：off＝暗くしている間、touchAt＝最後に触った時刻
+const scr = { off: false, touchAt: Date.now(), swallow: false, x: null, y: 0, alertAt: 0 };
+// 画面を見ていない間（裏に回っている・画面オフ）：切り替え・表示のための通信をしない
+const resting = () => document.hidden || scr.off;
 /* ---------------- 設定の反映 ---------------- */
 function applyLook() {
   const r = document.documentElement;
@@ -272,7 +284,7 @@ function applyLook() {
   r.dataset.font = settings.font;
   r.dataset.color = settings.colorMode;
   r.dataset.tone = settings.tk.tone;
-  document.querySelector('meta[name=theme-color]').content = settings.theme === 'dark' ? '#0d1117' : '#f4f6f9';
+  document.querySelector('meta[name=theme-color]').content = scr.off ? '#000000' : settings.theme === 'dark' ? '#0d1117' : '#f4f6f9';
   $('demoBadge').hidden = !DEMO;
 }
 // 表示対象がこの数を超えたら、当日の始値を近似にして通信回数を抑える（1日の上限に収めるため）
@@ -807,7 +819,7 @@ function pauseReason(now) {
   if (now < st.touchUntil) return '操作中';
   const off = switchOff(now);
   if (off) return off;
-  if (document.hidden) return '待機中';
+  if (resting()) return '待機中';
   return null;
 }
 
@@ -1138,7 +1150,7 @@ async function announceStocks(codes, { test = false } = {}) {
     if (q?.price != null) items.push({ code: c, q, unit: spkUnit(c), live: M.dataLive(now, marketOf(c)) });
   }
   if (!items.length) { if (test) toast('読み上げる銘柄の株価がまだありません'); return false; }
-  const onScreen = () => !st.settingsOpen && !document.hidden && enabledCount() > 0;
+  const onScreen = () => !st.settingsOpen && !resting() && enabledCount() > 0;
   const prev = st.code;
   spkStop = false;
   spkActive = true;
@@ -1207,7 +1219,7 @@ function openTick(now) {
   const was = first ? [] : liveMk.split(',');
   liveMk = key;
   const opened = live.filter((m) => !was.includes(m));
-  if (first || !opened.length || DEMO) return;
+  if (first || !opened.length || DEMO || scr.off) return; // 画面オフの間は取らない（明るくなったときに最新にする）
   tkCheckAt = now;
   D.refreshTicker();
   if (st.code && opened.includes(marketOf(st.code)) && !bd.shown && !st.settingsOpen && !document.hidden && enabledCount() > 0) show(st.code);
@@ -1220,7 +1232,7 @@ function openTick(now) {
 let tkCheckAt = 0;
 function tickerTick(now) {
   // 上部ティッカーの更新（ふだんは個別銘柄の通信に相乗り。通信が無い時間帯だけ、更新の時期が来た銘柄をまとめて1回で）
-  if (now - tkCheckAt > 20e3 && !document.hidden && feedCodes().length) { tkCheckAt = now; D.refreshTicker(); }
+  if (now - tkCheckAt > 20e3 && !resting() && feedCodes().length) { tkCheckAt = now; D.refreshTicker(); }
   // 止まったままになっていないかを確かめて、動かし直す
   if (!st.settingsOpen && ticker.holds.has('settings')) ticker.release('settings');
   ticker.check(now);
@@ -1230,7 +1242,7 @@ function tickerTick(now) {
 function tick() {
   const now = Date.now();
   // どれか1つで思わぬエラーが起きても、ほかの処理と自動切替は止めない
-  for (const f of [openTick, tickerTick, emergencyTick, chimeTick, greetTick, voiceTick, usVoiceTick, spkTick, updateStatus, warmTick]) {
+  for (const f of [scrTick, openTick, tickerTick, emergencyTick, chimeTick, greetTick, voiceTick, usVoiceTick, spkTick, updateStatus, warmTick]) {
     try { f(now)?.catch?.((e) => console.warn(f.name, e)); } catch (e) { console.warn(f.name, e); }
   }
   const why = pauseReason(now);
@@ -1240,7 +1252,7 @@ function tick() {
     // 次が指数ボードなら、指数の値を（更新の時期が来ていれば）まとめて1回で最新にしておく。銘柄の先読みはボードの間に行う
     if (st.remaining === lead) { if (boardDue()) D.refreshTicker(); else prefetch(nextCode()); }
     if (st.remaining <= 0) go(1, false, true);
-  } else if ((why === CD_OFF || why === CD_OFFHOURS) && !document.hidden && !bd.shown && st.code && enabledCount() > 0 && --st.remaining <= 0) {
+  } else if ((why === CD_OFF || why === CD_OFFHOURS) && !resting() && !bd.shown && st.code && enabledCount() > 0 && --st.remaining <= 0) {
     // 設定で自動切替を止めている間も、表示中の銘柄は切り替え間隔ごとに確かめ、更新の時期が来ていれば最新にする（来ていなければ通信しない）
     resetCountdown();
     show(st.code, { keep: true });
@@ -1256,7 +1268,7 @@ const WARM_MAX_AGE = 10 * 60e3;
 let warmAt = 0, warmBusy = false, warmJitter = 0;
 const haveData = new Set(); // データ取得済みと確認できた銘柄（毎回の確認を省くため）
 async function warmTick(now) {
-  if (warmBusy || st.settingsOpen || document.hidden || now - warmAt < WARM_EVERY_MS + warmJitter || !D.isIdle()) return;
+  if (warmBusy || st.settingsOpen || resting() || now - warmAt < WARM_EVERY_MS + warmJitter || !D.isIdle()) return;
   warmJitter = Math.floor(Math.random() * 3000); // 裏の取り込みの間隔にも0〜3秒のばらつき
   if (!D.initAvailable()) return; // 今日の取り込み枠を使い切ったら、裏での取り込みは翌日に
   if (D.cooling() || !D.isLeader()) return; // 通信を控えている間・別のタブが通信役のときは取りに行かない
@@ -1628,6 +1640,60 @@ async function keepAwake() {
   } catch { /* 未対応・ユーザー操作待ち */ }
 }
 
+/* ---------------- 画面オフ（時間指定） ----------------
+   ・決めた時間帯（日本時間。22:00〜8:00 のように日をまたいでもよい）は、画面を真っ黒にする。端末の電源は切らない（Web からは切れない）
+   ・触る（キー・マウスでも）と明るくなり、最後に触ってから決めた分数がたつと、また暗くする。最初に触った分は、下のボタンなどを押したことにしない
+   ・暗い間は、銘柄の切り替え・ティッカー・表示のための通信を止める。チャイム・読み上げ・株価アラートは設定どおり
+     （アラートを ON にした銘柄だけは、取引中に5分おき、まとめて1回で最新にする）
+   ・暗い間にページが読み込み直されても（新しい版への更新など）、暗いまま始める */
+const SCR_KEY = 'tm.scr.v1';
+const minOf = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+function scrInTime(now, { on, from, to } = settings.scr) {
+  const a = minOf(from), b = minOf(to), { min } = M.jst(now);
+  return on && a !== b && (a < b ? min >= a && min < b : min >= a || min < b);
+}
+function setScreenOff(off) {
+  if (scr.off === off) return;
+  scr.off = off;
+  scr.x = null;
+  $('scrOff').classList.toggle('on', off);
+  document.documentElement.classList.toggle('scr-off', off);
+  try { if (off) sessionStorage.setItem(SCR_KEY, '1'); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
+  applyLook();
+  keepAwake();
+  if (off) { ticker.hold('screen'); renderCountdown(); return; }
+  ticker.release('screen');
+  resetCountdown();
+  tkCheckAt = 0; // ティッカーも、更新の時期が来ていればすぐ最新に
+  if (!st.settingsOpen && st.code && !document.hidden) show(st.code, { keep: true });
+  renderCountdown();
+}
+function scrTick(now) {
+  const inTime = scrInTime(now);
+  if (scr.touchAt > now) scr.touchAt = now; // 端末の時計が戻ったとき
+  if (scr.off ? !inTime : inTime && now - scr.touchAt >= settings.scr.min * 60e3) setScreenOff(!scr.off);
+  if (!scr.off || DEMO || now - scr.alertAt < 5 * 60e3) return;
+  scr.alertAt = now;
+  const codes = list.filter((x) => x.alertOn && x.alertPrice && M.dataLive(now, marketOf(x.code))).map((x) => x.code)
+    .sort((a, b) => (quotes[a]?.fetchedAt || 0) - (quotes[b]?.fetchedAt || 0)); // 古い順に、1回分（20銘柄）
+  if (codes.length) D.refreshBatch(codes, { max: 20 }).catch(() => {});
+}
+function scrTouch(e) {
+  if (scr.off && e.type === 'pointermove') { // 置いてあるマウスの、わずかな揺れでは明るくしない
+    if (e.pointerType !== 'mouse') return;
+    if (scr.x === null) { scr.x = e.screenX; scr.y = e.screenY; return; }
+    if (Math.hypot(e.screenX - scr.x, e.screenY - scr.y) < 12) return;
+  }
+  scr.touchAt = Date.now();
+  if (!scr.off) return;
+  if (e.type === 'keydown') { e.preventDefault(); e.stopPropagation(); }
+  if (e.type === 'pointerdown') scr.swallow = !e.target.closest?.('.alert-stack'); // アラートのカードは、そのまま押せる
+  setScreenOff(false);
+}
+for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) window.addEventListener(ev, scrTouch, { capture: true, passive: ev !== 'keydown' });
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { if (scr.swallow) setTimeout(() => { scr.swallow = false; }, 400); }, { capture: true, passive: true });
+window.addEventListener('click', (e) => { if (scr.swallow) { scr.swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
 /* ---------------- 設定画面 ---------------- */
 function openSettings() {
   setAlertMode(false);
@@ -1744,6 +1810,10 @@ function fillSettings() {
   $('chkMa').checked = s.ind.ma; $('chkBb').checked = s.ind.bb; $('chkVol').checked = s.ind.vol;
   fillTa(s.ta);
   $('chkWake').checked = s.wakeLock;
+  $('chkScr').checked = s.scr.on;
+  $('scrFrom').value = s.scr.from; $('scrTo').value = s.scr.to;
+  $('selScrMin').value = String(s.scr.min);
+  scrDisable();
   $('chkChimeJP').checked = s.chimeJP;
   $('chkChimeUS').checked = s.chimeUS;
   $('selChimeSec').value = [3, 5, 10, 15, 30].includes(s.chimeSec) ? String(s.chimeSec) : '5';
@@ -1778,6 +1848,7 @@ function formValues() {
     bb: { n: $('taBbN').value, k: $('taBbK').value },
   });
   s.wakeLock = $('chkWake').checked;
+  s.scr = cleanScr({ on: $('chkScr').checked, from: $('scrFrom').value.slice(0, 5) || settings.scr.from, to: $('scrTo').value.slice(0, 5) || settings.scr.to, min: $('selScrMin').value });
   s.chimeJP = $('chkChimeJP').checked;
   s.chimeUS = $('chkChimeUS').checked;
   s.chimeSec = Number($('selChimeSec').value) || 5;
@@ -1791,6 +1862,8 @@ function formValues() {
   s.colorMode = COLOR_MODES.includes($('selColor').value) ? $('selColor').value : 'jp'; s.font = $('segFont').dataset.v;
   return s;
 }
+const scrDisable = () => ['scrTimeRow', 'scrMinRow'].forEach((id) => $(id).classList.toggle('off', !$('chkScr').checked));
+$('chkScr').addEventListener('change', scrDisable);
 function readSettings() { Object.assign(settings, formValues()); }
 function fillTa(ta) {
   for (const tf of TF_KEYS) for (let i = 0; i < 3; i++) $(`taMa${tf}${i}`).value = ta.ma[tf][i];
@@ -3317,7 +3390,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === ' ') { e.preventDefault(); $('btnPause').click(); }
 });
 // 通信が戻ったら、表示中の銘柄をすぐに最新化する
-window.addEventListener('online', () => { if (!st.settingsOpen && st.code && !document.hidden) setTimeout(() => show(st.code), 2000); updateStatus(); });
+window.addEventListener('online', () => { if (!st.settingsOpen && st.code && !resting()) setTimeout(() => show(st.code), 2000); updateStatus(); });
 window.addEventListener('offline', () => updateStatus());
 // 自動で読み込み直した後（12時間ごとの整備・新しい版への更新）は、画面に一度触れるまでブラウザが音を止める。
 // 音を使う設定のときだけ、そのことを画面の下に小さく出す（触れたら消える）
@@ -3339,7 +3412,7 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   keepAwake();
-  if (!st.settingsOpen && st.code) show(st.code); // 復帰時にキャッシュ期限切れなら更新
+  if (!st.settingsOpen && st.code && !scr.off) show(st.code); // 復帰時にキャッシュ期限切れなら更新
 });
 
 /* ---------------- 起動 ---------------- */
@@ -3350,6 +3423,7 @@ loadDict().then(() => {
   for (const x of list) if (!x.name) { const n = lookupName(x.code); if (n) { x.name = n; changed = true; } }
   if (changed) saveList();
 });
+try { if (sessionStorage.getItem(SCR_KEY) && scrInTime(Date.now())) setScreenOff(true); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
 applyLook();
 applyData();
 rebuildCharts();
