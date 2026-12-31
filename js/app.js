@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231101036';
-import * as D from './data.js?v=20261231101036';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231101036';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231101036';
-import { Rotator } from './ticker.js?v=20261231101036';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231101036';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231101036';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231101036';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231101036';
+import * as M from './market.js?v=20261231230947';
+import * as D from './data.js?v=20261231230947';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231230947';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231230947';
+import { Rotator } from './ticker.js?v=20261231230947';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231230947';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231230947';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231230947';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231230947';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -3280,12 +3280,14 @@ function setMarketLabel(code) {
 $('btnAdd').addEventListener('click', () => {
   $('addQuery').value = ''; $('addCode').value = ''; $('addName').value = '';
   setMarketLabel('');
-  $('addResults').innerHTML = '';
+  picked = null; press = null; pressNext = null; searchHold = false;
+  showResults([], '');
   const left = ADD_PER_DAY - addsToday().n;
   $('addMsg').textContent = left < 20 ? `今日あと${Math.max(0, left)}銘柄登録できます（1日${ADD_PER_DAY}銘柄まで）` : '';
   loadDict();
   loadUSDict(); // 米国の全銘柄の一覧（約1.2万件）も読み込んでおく
   dlg.showModal();
+  fitAdd();
   setTimeout(() => $('addQuery').focus(), 50);
 });
 $('btnAddCancel').addEventListener('click', () => dlg.close());
@@ -3301,17 +3303,70 @@ function pickResult(r) {
   $('addCode').value = r.code;
   setMarketLabel(r.code);
   $('addName').value = lookupName(r.code) || r.name;
-  $('addResults').innerHTML = '';
   $('addMsg').textContent = '';
+  // 候補は消さずに、選んだ行に色を付ける（消すと下のボタンなどが動いて、続けて触れたときに押し間違えるため）
+  picked = r.code;
+  markPicked();
+  searchHold = true; // 入力欄を離れるときの「変換の確定」で、候補が探し直されないように
+  $('btnAddOk').focus({ preventScroll: true }); // キーボードを閉じる
+}
+const markPicked = () => $('addResults').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', shown[Number(b.dataset.i)]?.code === picked));
+// キーボードを除いた、見えている範囲に箱を合わせる（上端はそろえたまま、高さだけ変える）
+function fitAdd() {
+  const v = window.visualViewport;
+  if (!dlg.open || !v || v.scale > 1.05) return;
+  dlg.style.setProperty('--vvh', `${Math.round(v.height)}px`);
+  dlg.style.setProperty('--vvt', `${Math.round(v.offsetTop)}px`);
+}
+['resize', 'scroll'].forEach((ev) => window.visualViewport?.addEventListener(ev, fitAdd));
+
+/* 候補の押し間違いを防ぐ
+   ・指が触れた瞬間にそこにあった銘柄を選ぶ（指を離すまでに、画面や候補が動いても変わらない）
+   ・触れている間は、候補を作り直さない（離したあとに作り直す）。入力欄のキーボード・変換も、選び終わるまでそのまま
+   ・触れる直前（0.3秒以内）にその行の銘柄が入れ替わっていたら、選ばない（もう一度押してもらう） */
+let shown = [], before = [], shownAt = 0; // 出している候補・その前の候補・入れ替えた時刻
+let picked = null, press = null, pressNext = null, searchHold = false, skipClick = 0;
+{
+  const ul = $('addResults');
+  const rowAt = (e) => { const b = e.target.closest?.('button[data-i]'); return b && shown[Number(b.dataset.i)] ? { b, r: shown[Number(b.dataset.i)], i: Number(b.dataset.i) } : null; };
+  const release = () => {
+    press?.b.classList.remove('press');
+    press = null;
+    if (pressNext) { const [r, n] = pressNext; pressNext = null; showResults(r, n); }
+  };
+  ul.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  ul.addEventListener('pointerdown', (e) => {
+    const x = rowAt(e);
+    if (!x || press || e.button > 0) return;
+    if (performance.now() - shownAt < 300 && before[x.i] && before[x.i].code !== x.r.code) { skipClick = performance.now() + 1000; return; }
+    press = { ...x, id: e.pointerId, x: e.clientX, y: e.clientY };
+    x.b.classList.add('press');
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (press?.id !== e.pointerId) return;
+    skipClick = performance.now() + 700;
+    const { r, x, y } = press;
+    if (Math.hypot(e.clientX - x, e.clientY - y) < 14) { pressNext = null; release(); pickResult(r); } else release();
+  });
+  window.addEventListener('pointercancel', (e) => { if (press?.id === e.pointerId) release(); }); // 候補の一覧をスクロールした
+  ul.addEventListener('click', (e) => { // キーボード・読み上げ機能での操作
+    const x = rowAt(e);
+    if (x && performance.now() > skipClick) pickResult(x.r);
+  });
 }
 
 // 候補の表示：手元の辞書で即座に出し、英字（米国株など）の場合だけ少し待って Yahoo 検索の結果を追加する
 let searchSeq = 0, remoteTimer = null;
 function showResults(results, note) {
+  if (press) { pressNext = [results.slice(), note]; return; }
   const ul = $('addResults');
-  $('addMsg').textContent = note;
+  $('addMsg').textContent = results.length ? note : '';
+  if (results.length && results.length === shown.length && results.every((x, i) => x.code === shown[i].code && x.name === shown[i].name)) return; // 同じ候補なら作り直さない
+  before = shown; shown = results.slice(); shownAt = performance.now();
+  if (!results.length) { ul.innerHTML = note ? `<li class="add-note">${esc(note)}</li>` : ''; return; }
   ul.innerHTML = results.map((x, i) => `<li><button type="button" data-i="${i}"><span class="num code">${esc(x.code)}</span><span class="nm">${esc(x.name || '（名称不明）')}</span><small class="muted">${esc(x.market || '')}</small></button></li>`).join('');
-  ul.querySelectorAll('button').forEach((b) => { b.onclick = () => pickResult(results[Number(b.dataset.i)]); });
+  markPicked();
+  if (before[0]?.code !== shown[0].code) ul.scrollTop = 0;
 }
 function doSearch() {
   const raw = $('addQuery').value;
@@ -3319,7 +3374,7 @@ function doSearch() {
   const seq = ++searchSeq;
   clearTimeout(remoteTimer);
   if (!q) { showResults([], ''); return; }
-  if (!dictReady()) { $('addMsg').textContent = '銘柄辞書を読み込み中…'; loadDict().then(() => { if (seq === searchSeq) doSearch(); }); return; }
+  if (!dictReady()) { showResults([], '銘柄辞書を読み込み中…'); loadDict().then(() => { if (seq === searchSeq) doSearch(); }); return; }
   let results = searchLocal(q);
   // 英字の入力で、米国の全銘柄の一覧がまだ読み込み中なら、届いたときに探し直す
   if (/^[\x20-\x7E]+$/.test(q) && !usDictReady()) loadUSDict().then((ok) => { if (ok && seq === searchSeq) doSearch(); });
@@ -3338,15 +3393,23 @@ function doSearch() {
         for (const x of remote) if (!results.some((y) => y.code === x.code)) results.push({ ...x, name: lookupName(x.code) || x.name });
         showResults(results.slice(0, 30), results.length ? '候補をタップしてください' : '見つかりませんでした。銘柄コード（例: 7203）またはティッカー（例: AAPL）で入力してください。');
       } catch {
-        if (seq === searchSeq && !results.length) $('addMsg').textContent = '見つかりませんでした';
+        if (seq === searchSeq && !results.length) showResults([], '見つかりませんでした');
       }
     }, 1000);
   }
 }
 // 入力のたびに探す（速く続けて打っている間は、止まってから 80ミリ秒後に1回だけ。入力が引っかからないように）
 let searchTimer = null;
-const searchSoon = () => { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 80); };
+const searchSoon = () => {
+  if (searchHold) return;
+  // 選んだあとに別の銘柄を探し始めたら、前に選んだ銘柄を消す（消さないと、そのまま「登録」で前の銘柄が登録されるため）
+  if (picked && $('addCode').value === picked) { $('addCode').value = ''; $('addName').value = ''; setMarketLabel(''); }
+  picked = null;
+  markPicked();
+  clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 80);
+};
 const searchNow = () => { clearTimeout(searchTimer); doSearch(); };
+$('addQuery').addEventListener('focus', () => { searchHold = false; });
 $('btnSearch').addEventListener('click', searchNow);
 $('addQuery').addEventListener('input', searchSoon);
 $('addQuery').addEventListener('compositionupdate', searchSoon); // 日本語入力の変換中も反映

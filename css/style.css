@@ -902,3 +902,31 @@ html.scr-off, html.scr-off body { background: #000; }
 html.scr-off dialog, html.scr-off dialog::backdrop { visibility: hidden; }
 html.scr-mute .alert-stack { visibility: hidden; } /* 画面オフ中は音・通知もOFF */
 .toast:not([hidden]) ~ .sound-hint { visibility: hidden; } /* 画面の下の案内どうしが重ならないように */
+
+/* ===== 銘柄の新規登録 =====
+   箱の大きさと位置を固定し、候補の数が変わっても・選んでも、中身が上下に動かないようにする（押し間違い防止）。
+   --vvh・--vvt：キーボードを除いた、実際に見えている範囲の高さと上端（app.js が入れる） */
+.add-dialog { width: min(60rem, 96vw); height: min(42rem, calc(var(--vvh, 100dvh) - 1rem)); max-height: none; padding: .9rem 1.1rem; overflow: hidden; top: calc(var(--vvt, 0px) + .5rem); bottom: auto; margin: 0 auto; }
+@media (hover: hover) and (pointer: fine) { .add-dialog { top: calc(var(--vvt, 0px) + (var(--vvh, 100dvh) - min(42rem, calc(var(--vvh, 100dvh) - 1rem))) / 2); } }
+.add-dialog form { display: flex; flex-direction: column; gap: .3rem; height: 100%; overflow-y: auto; }
+.add-dialog h3 { font-size: 1.2rem; margin: 0 0 .2rem; }
+.add-dialog .col { font-size: .95rem; margin: .3rem 0; }
+.add-dialog input { font-size: max(16px, 1.15rem); height: 3rem; min-width: 0; }
+.add-dialog .grid2 > *, .add-dialog .grid2 input { min-width: 0; width: 100%; }
+.add-dialog .btn { font-size: 1.05rem; height: 3rem; padding: 0 1.1rem; white-space: nowrap; }
+.add-dialog .msg { font-size: 1rem; }
+.add-find { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+.add-dialog .results { flex: 1 1 11rem; min-height: 11rem; max-height: none; border: 1px solid var(--border); border-radius: 10px; overscroll-behavior: contain; }
+.add-dialog .results button { font-size: max(16px, 1.2rem); min-height: 3.4rem; align-items: center; padding: .4rem .8rem; touch-action: pan-y; }
+.add-dialog .results .code { min-width: 4.6rem; font-weight: 700; }
+.add-dialog .results small { font-size: .9rem; white-space: nowrap; }
+.add-dialog .results button.press { background: var(--surface2); }
+.add-dialog .results button.sel { background: color-mix(in srgb, var(--accent) 24%, var(--surface)); box-shadow: inset 4px 0 0 var(--accent); }
+.add-note { padding: 1rem; font-size: 1rem; color: var(--muted); }
+@media (min-width: 640px) {
+  .add-dialog form { flex-direction: row; gap: 1.1rem; overflow: hidden; }
+  .add-find { flex: 1 1 0; min-width: 0; }
+  .add-dialog .results { min-height: 0; }
+  .add-reg { flex: 0 0 min(19rem, 38%); display: flex; flex-direction: column; overflow-y: auto; }
+  .add-reg .actions { margin-top: auto; }
+}

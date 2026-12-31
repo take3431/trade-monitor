@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261231101036">
+<meta name="app-version" content="20261231230947">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261231101036">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261231101036"></script>
-<script type="module" src="js/gate.js?v=20261231101036"></script>
+<link rel="stylesheet" href="css/style.css?v=20261231230947">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261231230947"></script>
+<script type="module" src="js/gate.js?v=20261231230947"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -275,25 +275,29 @@
   </aside>
 </div>
 
-<dialog id="addDialog">
+<dialog id="addDialog" class="add-dialog">
   <form id="addForm" method="dialog">
-    <h3>銘柄の新規登録</h3>
-    <label class="col">銘柄コード または 銘柄名
-      <div class="inline">
-        <input id="addQuery" placeholder="例: 7203 / トヨタ / AAPL / アップル" autocomplete="off">
-        <button type="button" class="btn" id="btnSearch">検索</button>
-      </div>
-    </label>
-    <ul id="addResults" class="results"></ul>
-    <div class="grid2">
-      <label class="col"><span class="lbl-nw">コード／ティッカー</span><input id="addCode" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="7203 / AAPL"></label>
-      <label class="col">市場<input id="addMarketLabel" readonly tabindex="-1" placeholder="自動判定"></label>
+    <div class="add-find">
+      <h3>銘柄の新規登録</h3>
+      <label class="col">銘柄コード または 銘柄名
+        <div class="inline">
+          <input id="addQuery" placeholder="例: 7203 / トヨタ / AAPL / アップル" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn" id="btnSearch">検索</button>
+        </div>
+      </label>
+      <ul id="addResults" class="results"></ul>
     </div>
-    <label class="col">表示名<input id="addName" autocomplete="off" placeholder="トヨタ自動車"></label>
-    <p id="addMsg" class="msg"></p>
-    <div class="actions">
-      <button type="button" class="btn" id="btnAddCancel">キャンセル</button>
-      <button type="submit" class="btn primary" id="btnAddOk">登録</button>
+    <div class="add-reg">
+      <div class="grid2">
+        <label class="col"><span class="lbl-nw">コード／ティッカー</span><input id="addCode" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="7203 / AAPL"></label>
+        <label class="col">市場<input id="addMarketLabel" readonly tabindex="-1" placeholder="自動判定"></label>
+      </div>
+      <label class="col">表示名<input id="addName" autocomplete="off" placeholder="トヨタ自動車"></label>
+      <p id="addMsg" class="msg"></p>
+      <div class="actions">
+        <button type="button" class="btn" id="btnAddCancel">キャンセル</button>
+        <button type="submit" class="btn primary" id="btnAddOk">登録</button>
+      </div>
     </div>
   </form>
 </dialog>
