@@ -7,11 +7,15 @@ const CARDS_KEY = 'tm.alertcards.v1';
 const MAX_CARDS = 20;
 let stack = null;
 let cards = [];
-try { cards = JSON.parse(localStorage.getItem(CARDS_KEY)) || []; } catch { cards = []; }
 // 保存データが壊れていても動くよう、形の正しい通知だけを使う
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
-cards = (Array.isArray(cards) ? cards : []).filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && /^[\w.^=+-]{1,80}$/.test(c.id)
+function readCards() {
+  let v = [];
+  try { v = JSON.parse(localStorage.getItem(CARDS_KEY)) || []; } catch { v = []; }
+  return (Array.isArray(v) ? v : []).filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && /^[\w.^=+-]{1,80}$/.test(c.id)
   && typeof c.code === 'string' && num(c.target) && num(c.price) && num(c.at)).slice(-MAX_CARDS);
+}
+cards = readCards();
 const saveCards = () => { try { localStorage.setItem(CARDS_KEY, JSON.stringify(cards)); } catch { /* ignore */ } };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -272,4 +276,15 @@ function mount(c) {
 export function initAlertCards(container) {
   stack = container;
   for (const c of cards) mount(c);
+  // ほかのタブで出た・消した通知を、このタブにもそろえる（消した通知が、このタブの控えから書き戻されて復活しないように）
+  const sync = () => {
+    const next = readCards(), had = cards.length;
+    const ids = new Set(next.map((c) => c.id)), old = new Set(cards.map((c) => c.id));
+    cards = next;
+    for (const el of [...stack.children]) if (!ids.has(el.dataset.id) && !el.classList.contains('leaving')) el.remove();
+    for (const c of next) if (!old.has(c.id)) mount(c);
+    if (had && !next.length && alarmKindNow === 'alert') stopAlarm();
+  };
+  window.addEventListener('storage', (e) => { if (e.key === CARDS_KEY) sync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 }

@@ -23,7 +23,7 @@ async function sha256(text) {
 function startApp() {
   document.body.classList.remove('locked');
   document.getElementById('gate')?.remove();
-  import('./app.js?v=20261231093421');
+  import('./app.js?v=20261231095242');
 }
 
 function showGate() {

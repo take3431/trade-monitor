@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231093421';
-import * as D from './data.js?v=20261231093421';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231093421';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231093421';
-import { Rotator } from './ticker.js?v=20261231093421';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231093421';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231093421';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231093421';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231093421';
+import * as M from './market.js?v=20261231095242';
+import * as D from './data.js?v=20261231095242';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231095242';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231095242';
+import { Rotator } from './ticker.js?v=20261231095242';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231095242';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231095242';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231095242';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231095242';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -279,6 +279,17 @@ const scr = { off: false, touchAt: Date.now(), swallow: false, x: null, y: 0, al
 const resting = () => document.hidden || scr.off;
 // 画面オフの間、音・通知も止めるか（チャイム・読み上げ・株価アラートのすべて）
 const muted = () => scr.off && settings.scr.mute;
+/* 音が重ならないようにする（このタブの中でも、ほかのタブとも）。鳴らし始めるときに呼ぶ。
+   ・voice（読み上げ）：鳴っている市場のチャイムを止める ／ bell（市場のチャイム）・alert（株価アラート）：読み上げを止める
+   ・ほかのタブで鳴っている音も止める（あとから鳴ったほうだけを残す。株価アラートの音は、株価アラート以外では止めない） */
+const soundTabs = 'BroadcastChannel' in window ? new BroadcastChannel(DEMO ? 'tm.sound.demo' : 'tm.sound') : null;
+const bellPlaying = () => alarmPlaying() && alarmKind() !== 'alert';
+const hush = () => { spkStop = true; stopVoice(); stopSpeech(); };
+function takeSound(kind) {
+  if (kind === 'voice') { stopSpeech(); if (bellPlaying()) stopAlarm(); } else hush();
+  try { soundTabs?.postMessage(kind); } catch { /* ignore */ }
+}
+if (soundTabs) soundTabs.onmessage = (e) => { hush(); if (bellPlaying() || (e.data === 'alert' && alarmPlaying())) stopAlarm(); };
 const skipVoice = (id) => save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), id].slice(-20)); // 読まずに終わったことにする（触って明るくしたときに、遅れて読み始めないように）
 /* ---------------- 設定の反映 ---------------- */
 function applyLook() {
@@ -856,9 +867,11 @@ function chimeTick(now) {
   const done = load(CHIME_KEY, []) || [];
   const ev = evs.find((e) => !done.includes(e.id));
   if (!ev) return;
+  if (settings[BELL_ON[ev.kind]] && !muted() && (isVoicePlaying() || isSpeaking())) return; // 読み上げの声と重ねない（文の切れ目・読み終わりで鳴らす。2分以内）
   save(CHIME_KEY, [...done, ev.id].slice(-20));
   if (!settings[BELL_ON[ev.kind]] || muted()) return;
   if (alarmPlaying() && alarmKind() === 'alert') return;
+  if (!spkActive) takeSound('bell');
   playAlarm(ev.kind.endsWith('Close') ? settings.closeSec : settings.chimeSec, ev.kind);
   toast(ev.label);
 }
@@ -931,7 +944,7 @@ async function voiceTick(now) {
     const last = now + 60e3 >= ses.end + VOICE_UNTIL; // この回の最後の確認
     const ready = codes.filter((c) => closeReady(q[c], ses.end));
     if (ready.length < codes.length && !last) return; // まだそろっていない（次の確認で）
-    if (alarmPlaying() && alarmKind() === 'alert') return; // 株価アラートが止まってから
+    if (muted() || (alarmPlaying() && alarmKind() === 'alert')) return; // 株価アラートが止まってから（用意の間に、音も止める画面オフになったら読まない）
     save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), ses.id].slice(-20));
     if (!ready.length) return; // 時間内にそろわなかった回は読まない
     await announce(ses.which, jpVoiceItems(Object.fromEntries(ready.map((c) => [c, q[c]]))));
@@ -963,6 +976,7 @@ async function announceNow(which, items) {
   const lines = closeSentences(which, items);
   if (!lines.length) return null; // 読む値が無い
   // ふつうは、用意した声の部品をつないで、チャイムと一緒に音声として再生する（マナーモードや、日本語の声が無い端末でも鳴る）
+  takeSound('voice');
   const v = await playVoice(voicePlan(which, items));
   if (v.ok) return true;
   if (v.error === 'stopped') return false;
@@ -970,13 +984,14 @@ async function announceNow(which, items) {
   // 部品を読めなかったとき（通信が切れている など）だけ、端末の音声合成で読む
   playAlarm(1, 'speech'); // 控えめなチャイム（1回）
   await new Promise((r) => setTimeout(r, 1900));
-  if (alarmPlaying() && alarmKind() === 'alert') return false;
+  if (muted() || (alarmPlaying() && alarmKind() === 'alert')) return false;
   const r = await speak(lines);
   if (!r.ok && r.error !== 'stopped') toast(speechErrorText(r.error)); // 声が出せなかったときは、理由を画面に出す
   return r.ok;
 }
 // 用意した声で読み、読めないとき（部品が無い・通信が切れている など）だけ端末の音声合成で読む。chime：先に控えめなチャイム（true）か、その日だけのチャイム
 async function sayPlan(plan, lines, { chime = true } = {}) {
+  takeSound('voice');
   const v = plan ? await playVoice(plan, { chime }) : { ok: false, error: 'unavailable' };
   if (v.ok) return true;
   if (v.error === 'stopped') return false;
@@ -988,7 +1003,7 @@ async function sayPlan(plan, lines, { chime = true } = {}) {
   else if (chime) {
     playAlarm(1, 'speech');
     await new Promise((r) => setTimeout(r, 1900));
-    if (alarmPlaying() && alarmKind() === 'alert') return false;
+    if (muted() || (alarmPlaying() && alarmKind() === 'alert')) return false;
   }
   const r = await speak(lines);
   if (!r.ok && r.error !== 'stopped') toast(speechErrorText(r.error));
@@ -1037,7 +1052,7 @@ async function usVoiceTick(now) {
     if (!due) return;
     const ready = US_VOICE.filter((c) => usReady(q[c], ses.end));
     if (ready.length < US_VOICE.length && now + 60e3 < ses.until) return; // まだそろっていない（8:50 まで待つ）
-    if (alarmPlaying() && alarmKind() === 'alert') return;
+    if (muted() || (alarmPlaying() && alarmKind() === 'alert')) return;
     save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), ses.id, `gr|${M.dayKey(now)}`].slice(-20));
     // 時間内に値がそろわなかった日は、日付（と記念日）だけを読む
     const greet = settings.voiceHoli ? greetingToday(now) : null;
@@ -1142,7 +1157,7 @@ async function spkTick(now) {
   spkBusy = true;
   try {
     if (spkPrepId !== slot.id) { spkPrepId = slot.id; await within(D.refreshBatch(codes, { max: SPK_MAX }).catch(() => {}), 150e3); }
-    if (now < slot.at) return;
+    if (now < slot.at || muted()) return;
     // ほかの読み上げ（日経平均・米国市場）・チャイム・アラートのあとで
     if (voiceBusy || voicePending(Date.now()) || isVoicePlaying() || isSpeaking() || alarmPlaying()) return;
     save(SPK_KEY, [...done, slot.id].slice(-30));
@@ -1172,6 +1187,9 @@ async function announceStocks(codes, { test = false } = {}) {
       const name = list.find((x) => x.code === it.code)?.name || it.code;
       const plan = voicePlanStock(it.code, it.q, { unit: it.unit, now: it.live });
       const lines = [...(i ? [] : ['登録銘柄の値動きをお知らせします。']), ...stockSentences(name, it.q, { unit: it.unit, now: it.live })];
+      // 文の切れ目で、時刻になった市場のチャイムを鳴らし、鳴り終わってから続きを読む
+      if (!test) { chimeTick(Date.now()); while (bellPlaying() && !spkStop) await new Promise((r) => setTimeout(r, 200)); }
+      if (spkStop) break;
       const ok = await sayPlan(plan && (i ? plan : [...STOCK_INTRO, ...plan]), lines, { chime: i === 0 });
       if (!ok || (alarmPlaying() && alarmKind() === 'alert')) break; // 止めた・株価アラートが鳴った
     }
@@ -1638,13 +1656,16 @@ function toast(msg) {
 }
 
 /* ---------------- 画面スリープ防止 ---------------- */
-let wake = null;
+let wake = null, wakeAsk = false; // wakeAsk：頼んでいる途中（続けて呼ばれても、二重に取らない）
 async function keepAwake() {
-  if (!settings.wakeLock || !('wakeLock' in navigator) || document.hidden || wake) return;
+  if (!settings.wakeLock || !('wakeLock' in navigator) || document.hidden || wake || wakeAsk) return;
+  wakeAsk = true;
   try {
-    wake = await navigator.wakeLock.request('screen');
-    wake.addEventListener('release', () => { wake = null; });
-  } catch { /* 未対応・ユーザー操作待ち */ }
+    const w = await navigator.wakeLock.request('screen');
+    wake = w;
+    w.addEventListener('release', () => { if (wake === w) wake = null; });
+    if (!settings.wakeLock) w.release();
+  } catch { /* 未対応・ユーザー操作待ち */ } finally { wakeAsk = false; }
 }
 
 /* ---------------- 画面オフ（時間指定） ----------------
@@ -1671,6 +1692,7 @@ function setScreenOff(off) {
   try { if (off) sessionStorage.setItem(SCR_KEY, '1'); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
   applyLook();
   keepAwake();
+  if (off && muted()) { hush(); stopAlarm(); } // 鳴っている途中の音も止める
   if (off) { ticker.hold('screen'); renderCountdown(); return; }
   ticker.release('screen');
   resetCountdown();
@@ -2165,6 +2187,7 @@ document.querySelectorAll('.chime-test').forEach((b) => b.addEventListener('clic
   if (alarmPlaying() && alarmKind() === b.dataset.kind) { stopAlarm(); return; }
   // 試聴は、その欄で選んでいる鳴らす時間（回数）のとおりに鳴らす
   const sel = b.dataset.kind.endsWith('Close') ? $('selCloseSec') : $('selChimeSec');
+  takeSound('bell');
   playAlarm(Number(sel.value) || 5, b.dataset.kind);
 }));
 ['chkVoiceOn', 'chkVoiceAM', 'chkVoicePM', 'chkVoiceUS', 'chkVoiceHoli'].forEach((id) => $(id).addEventListener('change', voiceDisable));
@@ -2175,7 +2198,8 @@ $('btnVoiceTest').addEventListener('click', async () => {
   unlockVoice();
   primeSpeech(true); // 押した瞬間に読み上げを使えるようにしておく（iPhone などは、触れた瞬間でないと許可されない）
   if (isVoicePlaying() || isSpeaking()) { stopVoice(); stopSpeech(); return; }
-  if (voiceTesting) return;
+  if (spkActive || voiceTesting) return;
+  stopAlarm();
   voiceTesting = true;
   const want = chipValues('voiceJPIdx', VOICE_JP_IDX);
   const q = {};
@@ -2196,6 +2220,7 @@ $('btnVoiceTestUS').addEventListener('click', async () => {
   if (voiceBusy || spkActive || voiceTesting) return;
   const want = chipValues('voiceUSIdx', VOICE_US_IDX);
   if (!want.length) { toast('読む指数を選んでください'); return; }
+  stopAlarm();
   // 保存済みの値（ティッカー・指数ボードと共有）で読む。まだデータの無い指数（登録していない指数など）だけ取りに行く
   const q = {};
   voiceTesting = true;
@@ -2218,6 +2243,7 @@ $('btnVoiceTestHoli').addEventListener('click', async () => {
   primeSpeech(true);
   if (isVoicePlaying() || isSpeaking()) { stopVoice(); stopSpeech(); return; }
   if (voiceBusy || spkActive || voiceTesting) return;
+  stopAlarm();
   let t = Math.max(holiTestAt, dayStart(Date.now())), g = null;
   for (let i = 0; i < 400 && !(g = greetingToday(t)); i++) t += 86400e3;
   if (!g) { holiTestAt = 0; return; }
@@ -2299,7 +2325,8 @@ $('btnSpkTest').addEventListener('click', async () => {
   unlockVoice();
   primeSpeech(true);
   if (isVoicePlaying() || isSpeaking()) { spkStop = true; stopVoice(); stopSpeech(); return; }
-  if (spkActive) return;
+  if (voiceBusy || spkActive || voiceTesting) return;
+  stopAlarm();
   const codes = spkCodes();
   if (!codes.length) { toast('「読み上げ銘柄設定」で、読み上げる銘柄を選んでください'); return; }
   await announceStocks(codes, { test: true }); // 保存済みの値で読む（通信しない）
@@ -2368,7 +2395,7 @@ function fireAlert(x, dir, price) {
   delete x.alertOn; // 1回通知したら OFF（設定株価の付近で上下しても何度も鳴らないように）
   saveList();
   if (settings.alertPopup) showAlertCard({ code: x.code, name: x.name, target, price, dir, at: Date.now(), us: isUS(x.code), idx: isIndex(x.code) });
-  if (settings.alertSound) playAlarm(settings.alertSec); // 設定した秒数だけ鳴らす（通知を消すと止まる）
+  if (settings.alertSound) { takeSound('alert'); playAlarm(settings.alertSec); } // 設定した秒数だけ鳴らす（通知を消すと止まる）
 }
 D.onPrice((code, price, q) => {
   const prev = priceOf(code);
@@ -3588,6 +3615,54 @@ window.addEventListener('storage', (e) => {
   if (e.key === null) { try { gone = !localStorage.getItem('tm.auth.v1'); } catch { gone = false; } }
   if (gone) location.reload();
 });
+
+/* ---------------- 複数のタブ：登録銘柄・設定をそろえる ----------------
+   このアプリを複数のタブで開いているとき、ほかのタブで変えた登録銘柄・設定をすぐ取り込む。
+   （取り込まないと、このタブが持っている古い内容で保存し直して、ほかのタブでの変更を消してしまうため）
+   ・取り込みは保存された内容を読むだけ（書き戻さない・通信もしない）。画面への反映は、このタブが見えているときに行う
+   ・設定画面で変えかけの項目があるときは、その入力は消さない */
+const chartSig = () => JSON.stringify([settings.leftTf, settings.rightTf, settings.leftBars, settings.rightBars, settings.ind, settings.ta, settings.theme, settings.colorMode, settings.font]);
+let tabSync = null; // 画面にまだ反映していない変更（反映前の状態）
+function adoptSaved() {
+  if (resetting) return;
+  const rawS = load(KEY.settings, null), nl = cleanList(load(KEY.list, null));
+  const ns = rawS && cleanSettings(rawS);
+  const sCh = !!ns && JSON.stringify(ns) !== JSON.stringify(settings), lCh = !!nl && JSON.stringify(nl) !== JSON.stringify(list);
+  if (sCh || lCh) {
+    tabSync = tabSync || { chart: chartSig(), view: viewSig(), dirty: st.settingsOpen && JSON.stringify(formValues()) !== snapForm };
+    if (sCh) Object.assign(settings, ns);
+    if (lCh) list = nl;
+    listVer++;
+  }
+  if (tabSync && !document.hidden) { clearTimeout(adoptSaved.t); adoptSaved.t = setTimeout(showAdopted, 150); }
+}
+function showAdopted() {
+  const was = tabSync;
+  if (!was || document.hidden) return;
+  tabSync = null;
+  applyLook();
+  applyData();
+  const charts = was.chart !== chartSig();
+  if (charts) { rebuildCharts(); haveData.clear(); stages.forEach((s) => { s.code = null; }); }
+  if (st.settingsOpen) {
+    if (!was.dirty) { fillSettings(); takeSnapshot(); }
+    renderList();
+    if (alertMode) { fillSpk(); list.forEach((x) => updateAlertRow(x.code)); }
+    if (overviewMode) scheduleOverview();
+  } else if (charts || was.view !== viewSig()) {
+    const code = activeCodes().includes(st.code) ? st.code : neighbor(1);
+    if (!code) showEmpty(true);
+    else if (!bd.shown) { stages[front].code = null; show(code); }
+  }
+  if (settings.wakeLock) keepAwake(); else if (wake) { wake.release(); wake = null; }
+  updateStatus();
+  renderCountdown();
+  statusKey = '';
+  fitStatus();
+  fitTicker();
+}
+window.addEventListener('storage', (e) => { if ((e.key === KEY.settings || e.key === KEY.list) && e.newValue) adoptSaved(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) adoptSaved(); }); // 裏で止められていた間の変更も
 
 /* ---------------- 新しい版の自動読み込み ----------------
    開きっぱなしの端末でも、アプリを更新したら自動で新しい版に切り替える。

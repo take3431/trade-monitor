@@ -901,3 +901,4 @@ table.list tbody.lw-sp td { padding: 0; border: 0; }
 html.scr-off, html.scr-off body { background: #000; }
 html.scr-off dialog, html.scr-off dialog::backdrop { visibility: hidden; }
 html.scr-mute .alert-stack { visibility: hidden; } /* 画面オフ中は音・通知もOFF */
+.toast:not([hidden]) ~ .sound-hint { visibility: hidden; } /* 画面の下の案内どうしが重ならないように */
