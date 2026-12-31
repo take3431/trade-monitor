@@ -1,7 +1,8 @@
 /* 祝日・記念日・新年のお知らせ（朝8:30。新年だけは1月1日の0:00ちょうど）と、そのときだけのチャイム
    ・祝日の名前と日付は、祝日法の決まり（固定日・ハッピーマンデー・春分/秋分の計算・振替休日・国民の休日）から求める（2100年まで。通信しない）
    ・読む言葉は年ごとに変わる（祝日・記念日は3通りを順番に。新年は年ごとに別の言葉と別のメロディー）
-   ・声の部品（voice/g_*.mp3・dt*.mp3・dw*.mp3）は、このファイルの文から tools/gen-voice.py で作る。文を変えたら作り直す */
+   ・米国市場の読み上げと一緒の日は「本日11月3日、火曜日、文化の日です。〜」と日付にまとめる（「本日」「今日は」を続けて言わない）
+   ・声の部品（voice/g_*.mp3・gm_*.mp3・dt*.mp3・dw*.mp3・dwc*.mp3）は、このファイルの文から tools/gen-voice.py で作る。文を変えたら作り直す */
 const pad = (n) => String(n).padStart(2, '0');
 const dowOf = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 export const LAST_YEAR = 2100;
@@ -75,7 +76,11 @@ function newYearText(y) {
 }
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
-/* その日のお知らせ。無ければ null。返す値：{ key, label, id, clips（声の部品）, lines（部品を使えないときに読む文）, chime（playVoice に渡すチャイム） } */
+// 日付にまとめて読むときの続き：「文化の日です。芸術の秋を楽しみましょう。」。「ハッピーハロウィン！」のように日を言わないひとことは、そのまま使うので null
+const joinedText = (key, v) => (HOLIDAY_SAY[key] ? `${HOLIDAY_SAY[key][0]}です。${HOLIDAY_SAY[key][1][v]}`
+  : /^今日は/.test(EVENT_SAY[key][1][v]) ? EVENT_SAY[key][1][v].replace(/^今日は(.+?)。/, '$1です。') : null);
+
+/* その日のお知らせ。無ければ null。返す値：{ key, label, id, clips（声の部品）, lines（部品を使えないときに読む文）, joined（日付にまとめるときの { clip, text }。無ければ null）, chime（playVoice に渡すチャイム） } */
 export function greetingOf(y, m, d) {
   if (y > LAST_YEAR) return null;
   const k = `${pad(m)}-${pad(d)}`, id = `gr|${y}-${k}`;
@@ -87,19 +92,24 @@ export function greetingOf(y, m, d) {
   if (!key) return null;
   const text = hol ? `本日は${HOLIDAY_SAY[key][0]}です。${HOLIDAY_SAY[key][1][v]}` : EVENT_SAY[key][1][v];
   const season = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][m - 1];
-  return { key, label: hol ? `本日は${HOLIDAY_SAY[key][0]}です` : `${EVENT_SAY[key][0]}です`, id, clips: [`g_${key}_${v}`], lines: [text], chime: () => renderChime(hol ? season : key, y) };
+  const jt = joinedText(key, v);
+  return { key, joined: jt && { clip: `gm_${key}_${v}`, text: jt }, label: hol ? `本日は${HOLIDAY_SAY[key][0]}です` : `${EVENT_SAY[key][0]}です`, id, clips: [`g_${key}_${v}`], lines: [text], chime: () => renderChime(hol ? season : key, y) };
 }
 // 今日の日付と曜日：「本日12月30日、」「水曜日です。」
-export const datePlan = (p) => [`dt${p.m}_${p.d}`, 0.16, `dw${p.dow}`];
-export const dateText = (p) => `本日${p.m}月${p.d}日、${DOW[p.dow]}曜日です。`;
+// g：その日のお知らせ（greetingOf）。日付とひとまとめにする（「本日11月3日、」「火曜日、」「文化の日です。〜」）
+export const datePlan = (p, g = null) => (g?.joined ? [[`dt${p.m}_${p.d}`, 0.16, `dwc${p.dow}`, 0.16, g.joined.clip]]
+  : [[`dt${p.m}_${p.d}`, 0.16, `dw${p.dow}`], ...(g ? [g.clips] : [])]);
+export const dateText = (p, g = null) => (g?.joined ? [`本日${p.m}月${p.d}日、${DOW[p.dow]}曜日、${g.joined.text}`]
+  : [`本日${p.m}月${p.d}日、${DOW[p.dow]}曜日です。`, ...(g ? g.lines : [])]);
 
 // 用意する声の部品の一覧（tools/gen-voice.py が読む）。[部品名, 文, 声の調子]
 export function greetingClips() {
   const out = [];
   for (let m = 1; m <= 12; m++) for (let d = 1; d <= new Date(Date.UTC(2028, m, 0)).getUTCDate(); d++) out.push([`dt${m}_${d}`, `本日${m}月${d}日、`, 'date']);
-  DOW.forEach((w, i) => out.push([`dw${i}`, `${w}曜日です。`, 'dow']));
+  DOW.forEach((w, i) => out.push([`dw${i}`, `${w}曜日です。`, 'dow'], [`dwc${i}`, `${w}曜日、`, 'dowc']));
   for (const [k, [name, says]] of Object.entries(HOLIDAY_SAY)) says.forEach((s, i) => out.push([`g_${k}_${i}`, `本日は${name}です。${s}`, 'warm']));
   for (const [k, [, says]] of Object.entries(EVENT_SAY)) says.forEach((s, i) => out.push([`g_${k}_${i}`, s, 'warm']));
+  for (const k of [...Object.keys(HOLIDAY_SAY), ...Object.keys(EVENT_SAY)]) for (let v = 0; v < 3; v++) { const t = joinedText(k, v); if (t) out.push([`gm_${k}_${v}`, t, 'warm']); }
   out.push(['g_hny', HNY, 'joy']);
   for (let y = 2027; y <= LAST_YEAR; y++) out.push([`g_ny${y}`, newYearText(y), 'joy']);
   return out;

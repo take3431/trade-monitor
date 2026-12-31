@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261230144659';
-import * as D from './data.js?v=20261230144659';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261230144659';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261230144659';
-import { Rotator } from './ticker.js?v=20261230144659';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261230144659';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261230144659';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261230144659';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261230144659';
+import * as M from './market.js?v=20261231084912';
+import * as D from './data.js?v=20261231084912';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231084912';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231084912';
+import { Rotator } from './ticker.js?v=20261231084912';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231084912';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231084912';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231084912';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231084912';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -14,7 +14,8 @@ const TOUCH_HOLD_MS = 10000;   // 画面操作後、自動巡回を止めてお�
 const NAV_FETCH_DELAY = 350;   // 前/次の連打対策：表示が落ち着いてから通信する
 
 /* ---------------- 上部ティッカー（主要指数などを縦スライドで順に表示） ----------------
-   表示する銘柄は「表示パターン1〜3」で選ぶ（銘柄表示設定）。登録銘柄に無い銘柄を選ぶと、
+   表示する銘柄は「表示パターン1〜3」で選ぶ（銘柄表示設定）。指数（主要指数・先物・為替など）は登録銘柄とは別枠で、
+   登録銘柄で表示対象OFF・削除にしても表示・更新を続け、登録数にも数えない。それ以外の銘柄で登録銘柄に無いものを選ぶと、
    表示対象OFF・「ティッカー用」の印付きで登録銘柄に加える（登録数に数える。メイン画面の自動切替には出さない）。
    TOPIX は Yahoo に指数のデータが無いため、TOPIX に連動する ETF（1306）で代用する。 */
 const TK_DEFAULT = ['^N225', 'NIY=F', '1306', '^DJI', '^GSPC', '^IXIC'];
@@ -25,7 +26,7 @@ const TK_LABEL = { '^N225': '日経平均', 'NIY=F': '日経先物', '1306': 'TO
   'YM=F': 'NYダウ先物', 'ES=F': 'S&P500先物', 'NQ=F': 'NASDAQ先物' };
 const TK_MAX = 20; // 1パターンの銘柄数の上限（1回のまとめて取得に収まる数）
 /* 指数ボード：株価・チャートを N-1 枚表示するごとに、N 枚目に主要指数の現在値・前日比を大きく表示する（チャートは出さない）。
-   銘柄の選び方・データの取り方はティッカーと同じ（登録銘柄に無い銘柄は表示対象OFFで加え、まとめて取得に相乗りさせる） */
+   銘柄の選び方・データの取り方はティッカーと同じ（指数は別枠。まとめて取得に相乗りさせる） */
 const BOARD_DEFAULT = ['^N225', '1306', '^DJI', '^GSPC', '^IXIC', '^SOX'];
 const BOARD_MAX = 8; // 遠くからでも読める大きさで1画面に収まる数
 const BOARD_SEC_MIN = 3; // 指数ボードを出しておく秒数の下限
@@ -100,7 +101,8 @@ function cleanSettings(raw) {
   if (!raw || typeof raw !== 'object') return s;
   const int = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
   s.interval = int(raw.interval, 5, 300, DEFAULTS.interval);
-  s.offHours = raw.offHours === 'stop' ? 'stop' : 'continue';
+  s.offHours = ['stop', 'off'].includes(raw.offHours) ? raw.offHours : 'continue'; // 自動切替：全日／市場時間だけ／停止
+  s.ovOff = raw.ovOff !== false; // 全銘柄一覧に、表示対象OFFの銘柄も出すか
   s.showCountdown = raw.showCountdown !== false;
   s.leftTf = TF_KEYS.includes(raw.leftTf) ? raw.leftTf : DEFAULTS.leftTf;
   s.rightTf = TF_KEYS.includes(raw.rightTf) ? raw.rightTf : DEFAULTS.rightTf;
@@ -184,10 +186,15 @@ function cleanTa(raw) {
   const bb = { n: Math.round(num(raw?.bb?.n, 2, 200, TA_DEFAULT.bb.n)), k: Math.round(num(raw?.bb?.k, 0.5, 5, TA_DEFAULT.bb.k) * 10) / 10 };
   return { ma, maOn, bb };
 }
+// 登録銘柄とは別枠で、ティッカー・指数ボードに出す銘柄：指数（先物・為替なども）と、主要指数の候補（TOPIX の代わりの 1306 を含む）
+const freeIdx = (code) => isIndex(code) || TK_CHOICES.includes(code);
+// 登録数（上限999）に数える銘柄の数。ティッカー・指数ボードのためだけに入っている指数は数えない
+const regCount = (l = list) => l.reduce((n, x) => n + (x.tk && freeIdx(x.code) ? 0 : 1), 0);
 function cleanList(raw) {
   if (!Array.isArray(raw)) return null;
   const seen = new Set();
   const out = [];
+  let cnt = 0;
   for (const x of raw) {
     if (!x || typeof x !== 'object' || typeof x.code !== 'string') continue;
     const code = x.code.trim().toUpperCase().slice(0, 16);
@@ -199,8 +206,8 @@ function cleanList(raw) {
     const ap = Number(x.alertPrice);
     if (Number.isFinite(ap) && ap > 0) item.alertPrice = ap;
     if (x.alertOn && item.alertPrice) item.alertOn = true;
+    if (!(item.tk && freeIdx(code)) && ++cnt > MAX_SYMBOLS) { cnt--; continue; }
     out.push(item);
-    if (out.length >= MAX_SYMBOLS) break;
   }
   return out;
 }
@@ -210,14 +217,15 @@ const settings = cleanSettings(load(KEY.settings, {}));
 let list = cleanList(load(KEY.list, null)) || DEFAULT_LIST;
 const okCode = (c) => JP_RE.test(c) || US_RE.test(c) || isIndex(c);
 const tkPattern = (n = settings.tk.pat) => settings.tk.pats[n - 1] || [];
-// ティッカー・指数ボードのために登録銘柄に加える銘柄（ティッカーの表示パターン全部と、指数ボードの銘柄）
+// ティッカー・指数ボードで選んでいる銘柄（ティッカーの表示パターン全部と、指数ボードの銘柄）
 const auxCodes = () => new Set([...settings.tk.pats.flat(), ...settings.board.codes]);
-// 表示パターン・指数ボードにあるのに登録銘柄に無い銘柄を、ティッカー用（表示対象OFF）として加える。上限999銘柄を超える分は加えない
+// 表示パターン・指数ボードにあるのに登録銘柄に無い銘柄（指数以外）を、ティッカー用（表示対象OFF）として加える。上限999銘柄を超える分は加えない。
+// 指数は別枠なので加えない（登録銘柄から消しても、ティッカー・指数ボードにはそのまま出る）
 function ensureTickerItems() {
   const have = new Set(list.map((x) => x.code));
   let added = 0;
   for (const c of auxCodes()) {
-    if (have.has(c) || !okCode(c) || list.length >= MAX_SYMBOLS) continue;
+    if (have.has(c) || !okCode(c) || freeIdx(c) || regCount() >= MAX_SYMBOLS) continue;
     list.push({ code: c, name: lookupName(c) || '', enabled: false, tk: true });
     have.add(c);
     added++;
@@ -389,7 +397,8 @@ function applyData() {
     // 取引時間中にまとめて取得する範囲：2分（データの有効時間）以内に表示する銘柄の数＋1
     liveAhead: Math.min(20, Math.ceil((plan.ttlMin * 60) / settings.interval) + 1),
     // まとめて取得の対象：この先表示される20銘柄（表示中の銘柄を含む）
-    upcoming: () => [st.code, ...upcomingFrom(20)].filter(Boolean),
+    // 自動切替を「停止」にしているときは、表示中の銘柄だけ（次の銘柄は出さないので先に取らない）
+    upcoming: () => [st.code, ...(settings.offHours === 'off' ? [] : upcomingFrom(20))].filter(Boolean),
     tickerCodes: feedCodes,
     alertCodes: () => list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code),
   });
@@ -438,25 +447,25 @@ function activeCodes() {
   activeCache = { ver: listVer, codes, base, pos: new Map(codes.map((c, i) => [c, i])) };
   return codes;
 }
-// 上部ティッカーに出す銘柄（選んでいる表示パターンのうち、登録銘柄にあるもの）
+// 上部ティッカーに出す銘柄（選んでいる表示パターンのうち、指数と、登録銘柄にあるもの）
 let tkCache = { key: '', codes: [] };
 function tickerCodes() {
   const pat = settings.tk.pos !== 'off' ? tkPattern() : []; // 非表示のときは表示も通信もしない
   const key = `${listVer}|${settings.tk.pos !== 'off'}|${settings.tk.pat}|${pat.join(',')}`;
   if (tkCache.key !== key) {
     const have = new Set(list.map((x) => x.code));
-    tkCache = { key, codes: pat.filter((c) => have.has(c)) };
+    tkCache = { key, codes: pat.filter((c) => freeIdx(c) || have.has(c)) };
   }
   return tkCache.codes;
 }
-// 指数ボードに出す銘柄（登録銘柄にあるもの）。OFF のときは表示も通信もしない
+// 指数ボードに出す銘柄（指数と、登録銘柄にあるもの）。OFF のときは表示も通信もしない
 let bdCache = { key: '', codes: [] };
 function boardCodes() {
   const b = settings.board;
   const key = `${listVer}|${b.on}|${b.codes.join(',')}`;
   if (bdCache.key !== key) {
     const have = new Set(list.map((x) => x.code));
-    bdCache = { key, codes: b.on ? b.codes.filter((c) => have.has(c)) : [] };
+    bdCache = { key, codes: b.on ? b.codes.filter((c) => freeIdx(c) || have.has(c)) : [] };
   }
   return bdCache.codes;
 }
@@ -612,7 +621,8 @@ function showEmpty(empty) {
 
 // 銘柄を表示。キャッシュがあれば非表示レイヤーに描画→即切替、その後必要なら最新データ取得。
 // peek：保存済みのデータがあれば、それを出すだけで通信しない（個別株の読み上げ中の表示）
-async function show(code, { nav = false, force = false, retry = false, auto = false, peek = false } = {}) {
+// keep：拡大・スクロールの位置を変えずに新しい値だけ入れる（自動切替を止めている間の更新）
+async function show(code, { nav = false, force = false, retry = false, auto = false, peek = false, keep = false } = {}) {
   const item = list.find((x) => x.code === code);
   if (!item) { boardOff(); showEmpty(true); return; }
   showEmpty(false);
@@ -645,7 +655,7 @@ async function show(code, { nav = false, force = false, retry = false, auto = fa
     prio: auto && !hasCache ? D.PRIO.warm : D.PRIO.show,
     // 片方のチャートが届いた時点で先に表示する
     onEntry: (partial) => {
-      if (seq === st.seq && stages[front].code === code) render(stages[front], item, partial, userIsTouching(), true);
+      if (seq === st.seq && stages[front].code === code) render(stages[front], item, partial, keep || userIsTouching(), true);
     },
   });
   setLoading(false);
@@ -653,7 +663,7 @@ async function show(code, { nav = false, force = false, retry = false, auto = fa
   st.lastError = res.error;
   if ((res.fetched && res.changed) || !hasCache) {
     const onFront = stages[front].code === code;
-    if (onFront) render(stages[front], item, res.entries, userIsTouching());
+    if (onFront) render(stages[front], item, res.entries, (keep && isSame) || userIsTouching());
     else await present(item, res.entries, seq, false);
   }
   updateStatus();
@@ -784,13 +794,19 @@ async function prefetch(code) {
 }
 
 const CD_TEXTS = ['設定中', '一時停止中', '操作中', '待機中', '読み上げ中']; // 「残り〇秒」の場所に出る文字（幅をそろえるのに使う）
-const CD_OFFHOURS = '時間外停止';
+const CD_OFFHOURS = '時間外停止', CD_OFF = '切替停止中';
+// 設定の「自動切替」（全日／市場時間だけ／停止）で、今は止めているか
+function switchOff(now) {
+  if (settings.offHours === 'off') return CD_OFF;
+  return settings.offHours === 'stop' && !marketsInList().some((m) => M.marketPhase(now, m).open) ? CD_OFFHOURS : null;
+}
 function pauseReason(now) {
   if (st.settingsOpen) return '設定中';
   if (st.reading) return '読み上げ中'; // 読み上げの間は指数ボードを出したまま（boardForVoice）
   if (st.paused) return '一時停止中';
   if (now < st.touchUntil) return '操作中';
-  if (settings.offHours === 'stop' && !marketsInList().some((m) => M.marketPhase(now, m).open)) return CD_OFFHOURS;
+  const off = switchOff(now);
+  if (off) return off;
   if (document.hidden) return '待機中';
   return null;
 }
@@ -917,7 +933,8 @@ function boardForVoice() {
 }
 function releaseBoardForVoice() {
   st.reading = false;
-  if (bd.shown && !st.settingsOpen) go(1, false, true); // いつもの株価・チャート画面へ
+  // いつもの株価・チャート画面へ（自動切替を止めているときは、元の銘柄に戻る）
+  if (bd.shown && !st.settingsOpen) go(st.paused || switchOff(Date.now()) ? -1 : 1, false, true);
   else { resetCountdown(); renderCountdown(); }
 }
 // v：{ n225, idx }（jpVoiceItems）
@@ -962,10 +979,11 @@ async function sayPlan(plan, lines, { chime = true } = {}) {
   return r.ok || r.error !== 'stopped';
 }
 
-/* 今日の日付と、米国市場の結果の読み上げ（日本の取引日の朝 8:30 に1回。8:50 までに開けば読む）
+/* 今日の日付と、米国市場の結果の読み上げ（日本の取引日と、平日の祝日の朝 8:30 に1回。8:50 までに開けば読む）
    ・「本日12月30日、水曜日です。前回のアメリカ市場は、…」。日付・曜日は日本時間
    ・直近の米国市場の取引日の結果を読む（金曜の結果は月曜の朝。米国が休みだった翌朝も、その前の取引日の結果を読む）
-   ・クリスマスイブなどの記念日で、お知らせが ON なら、その日のチャイムにして、日付のあとにひとこと入れる
+   ・祝日・記念日で、お知らせが ON なら、その日のチャイムにして、祝日のひとこと → 米国市場 の順に1回の再生で読む（別々に鳴らさないので重ならない）。
+     「本日11月3日、火曜日、文化の日です。〜」と日付にまとめ、日にちを2回続けて言わない
    ・選んだ指数を読む：NYダウ（値・前日比・前日比率）、ほか（S&P500・ナスダック・SOX・VIX など）は前日比率。
      値はティッカー・指数ボードと共有の保存データ。登録していない指数も読める
    ・8:20 から、保存済みのデータが引けの値になっていなければ、まとめて1回で取りに行く（2分おき、最大3回）。
@@ -981,7 +999,7 @@ async function usVoiceTick(now) {
   if (voiceBusy || spkActive || !settings.voiceOn || !settings.voiceUS) return;
   const US_VOICE = usVoiceCodes();
   if (!US_VOICE.length) return;
-  const ses = M.usMorning(now);
+  const ses = usSlot(now);
   if (!ses || !D.amLeader()) return;
   if (usFetch.id !== ses.id) usFetch = { id: ses.id, at: 0, n: 0 };
   const due = now >= ses.at;
@@ -1013,15 +1031,15 @@ async function usVoiceTick(now) {
 async function announceUS(v, { now = Date.now(), greet = null } = {}) {
   const p = M.jst(now);
   const body = voicePlanUS(v);
-  const plan = body && morningPlan([datePlan(p), ...(greet ? [greet.clips] : [])], body);
-  const lines = [dateText(p), ...(greet ? greet.lines : []), ...usSentences(v)];
+  const plan = body && morningPlan(datePlan(p, greet), body);
+  const lines = [...dateText(p, greet), ...usSentences(v)];
   const hold = body?.length ? boardForVoice() : false;
   try { return await sayPlan(plan, lines, { chime: greet ? greet.chime() : morningChime() }); } finally { if (hold) releaseBoardForVoice(); }
 }
 
 /* 祝日・記念日と新年のお知らせ（通信しない。言葉・日付・チャイムは greeting.js）
    ・新年：1月1日の 0:00 ちょうどに1回だけ（0:03 までに開けば読む）。この日はほかのお知らせをしない
-   ・祝日・記念日：朝 8:30（8:50 までに開けば読む）。日本の市場が開いている記念日は、日付と米国市場の読み上げ（usVoiceTick）に入れて一度に読む
+   ・祝日・記念日：朝 8:30（8:50 までに開けば読む）。米国市場も読む日は、日付と米国市場の読み上げ（usVoiceTick）に入れて一度に読む
    ・「祝日・記念日」を OFF にすると、新年も含めて鳴らさない */
 const greetingToday = (now) => { const p = M.jst(now); return greetingOf(p.y, p.m, p.d); };
 const dayStart = (now) => { const p = M.jst(now); return Date.UTC(p.y, p.m - 1, p.d) - 9 * 3600e3; };
@@ -1033,13 +1051,18 @@ function greetSlot(t) { // t の日のお知らせと、鳴らす時刻
   return { g, at, until: at + (ny ? 3 : 20) * 60e3 };
 }
 // 米国市場の読み上げと一緒に読むか
-const greetWithUS = (now) => !!(settings.voiceUS && usVoiceCodes().length && M.usMorning(now));
+const greetWithUS = (now) => !!(settings.voiceUS && usVoiceCodes().length && usSlot(now));
+// 米国市場を読む時間帯か（祝日・記念日のお知らせが ON なら、日本が休みの平日も、新しい結果があれば読む。元日を除く）
+function usSlot(now) {
+  const g = settings.voiceHoli ? greetingToday(now) : null;
+  return M.usMorning(now, { holiday: !!g && g.key !== 'newyear' });
+}
 let greetPrep = null;
 async function greetTick(now) {
   if (!settings.voiceOn || !settings.voiceHoli) return;
   // 1分前に、その日の声を読んでおく（新年は 0:00 ちょうどに鳴らすため）
   const next = greetSlot(now + 60e3);
-  if (next && greetPrep !== next.g.id && now < next.at && D.amLeader()) { greetPrep = next.g.id; preloadVoice(next.g.clips); }
+  if (next && greetPrep !== next.g.id && now < next.at && D.amLeader()) { greetPrep = next.g.id; preloadVoice(greetWithUS(now) ? datePlan(M.jst(now), next.g).flat() : next.g.clips); }
   const s = greetSlot(now);
   if (!s || now < s.at || now >= s.until || !D.amLeader() || greetWithUS(now)) return;
   if (voiceBusy || spkActive || isVoicePlaying() || isSpeaking() || (alarmPlaying() && alarmKind() === 'alert')) return;
@@ -1061,7 +1084,7 @@ function voicePending(now) {
   if (ses && settings[ses.which === 'am' ? 'voiceAM' : 'voicePM'] && voiceCodes().length && !done.includes(ses.id)) return true;
   const gr = settings.voiceHoli && !greetWithUS(now) ? greetSlot(now) : null;
   if (gr && now >= gr.at - 60e3 && now < gr.until && !done.includes(gr.g.id)) return true;
-  const us = M.usMorning(now);
+  const us = usSlot(now);
   return !!(us && settings.voiceUS && usVoiceCodes().length && now >= us.at - 60e3 && !done.includes(us.id));
 }
 
@@ -1151,7 +1174,7 @@ function voiceSoon(now) {
       const end = M.jpSessionEnd(now, which);
       if (end && settings[which === 'am' ? 'voiceAM' : 'voicePM'] && ahead >= end + VOICE_AT && now < end + VOICE_UNTIL) return true;
     }
-    if (settings.voiceUS && (M.usMorning(now) || M.usMorning(ahead))) return true;
+    if (settings.voiceUS && (usSlot(now) || usSlot(ahead))) return true;
     if (settings.voiceHoli && [now, ahead].some((t) => { const g = greetSlot(t); return g && ahead >= g.at && now < g.until; })) return true;
   }
   return !!(spkSlot(now) || spkSlot(ahead));
@@ -1189,6 +1212,7 @@ function openTick(now) {
   D.refreshTicker();
   if (st.code && opened.includes(marketOf(st.code)) && !bd.shown && !st.settingsOpen && !document.hidden && enabledCount() > 0) show(st.code);
   // その市場の銘柄（自動切替・ティッカー・指数ボード）も、20銘柄ずつまとめて最新にする（表示の順番が来るまで待たない）
+  if (settings.offHours === 'off') return; // 自動切替を「停止」にしているときは、ほかの銘柄は取らない
   const codes = [st.code, ...upcomingFrom(20), ...feedCodes(), ...activeCodes()].filter((c) => c && opened.includes(marketOf(c)));
   if (codes.length) setTimeout(() => D.refreshBatch(codes, { max: 100 }).catch(() => {}), 3000);
 }
@@ -1209,12 +1233,17 @@ function tick() {
   for (const f of [openTick, tickerTick, emergencyTick, chimeTick, greetTick, voiceTick, usVoiceTick, spkTick, updateStatus, warmTick]) {
     try { f(now)?.catch?.((e) => console.warn(f.name, e)); } catch (e) { console.warn(f.name, e); }
   }
-  if (!pauseReason(now) && enabledCount() > 0) {
+  const why = pauseReason(now);
+  if (!why && enabledCount() > 0) {
     st.remaining--;
     const lead = st.lead ?? Math.min(PREFETCH_SEC, curSec() - 2);
     // 次が指数ボードなら、指数の値を（更新の時期が来ていれば）まとめて1回で最新にしておく。銘柄の先読みはボードの間に行う
     if (st.remaining === lead) { if (boardDue()) D.refreshTicker(); else prefetch(nextCode()); }
     if (st.remaining <= 0) go(1, false, true);
+  } else if ((why === CD_OFF || why === CD_OFFHOURS) && !document.hidden && !bd.shown && st.code && enabledCount() > 0 && --st.remaining <= 0) {
+    // 設定で自動切替を止めている間も、表示中の銘柄は切り替え間隔ごとに確かめ、更新の時期が来ていれば最新にする（来ていなければ通信しない）
+    resetCountdown();
+    show(st.code, { keep: true });
   }
   renderCountdown(now);
 }
@@ -1501,7 +1530,7 @@ function fitStatus() {
     statusKey = key;
     if (sameRow) {
       statusMax = measureTexts(el.parentNode, '', markets.flatMap((m) => M.phaseTexts(m).map((t) => `${M.MARKET_LABEL[m] || '東証'}・${t}`)));
-      cdMax = settings.showCountdown ? measureTexts(bar, 'countdown', [`残り ${cdMaxSec()}秒`, ...CD_TEXTS, ...(settings.offHours === 'stop' ? [CD_OFFHOURS] : [])]) : 0;
+      cdMax = settings.showCountdown ? measureTexts(bar, 'countdown', [`残り ${cdMaxSec()}秒`, ...CD_TEXTS, ...(settings.offHours === 'stop' ? [CD_OFFHOURS] : settings.offHours === 'off' ? [CD_OFF] : [])]) : 0;
     }
   }
   alignKey = '';
@@ -1661,7 +1690,7 @@ function closeSettings(apply = false, { code: want = null } = {}) {
     else if (viewChanged && stages[front].code === code && stages[front].entries) render(stages[front], list.find((x) => x.code === code), stages[front].entries, true);
     show(code);
   } else showEmpty(true);
-  if (viewChanged) { setTimeout(() => prefetch(nextCode()), 1500); }
+  if (viewChanged && settings.offHours !== 'off') { setTimeout(() => prefetch(nextCode()), 1500); }
   if (settings.wakeLock) keepAwake(); else if (wake) { wake.release(); wake = null; }
   renderCountdown();
   // 文字サイズ・表示位置・残り時間の表示などで空き幅が変わるため、画面に出る前に（同じ処理の中で）合わせ直す（一瞬ずれた表示が見えないように）
@@ -1873,7 +1902,7 @@ function renderList() {
       <td class="c-del"><button class="icon-btn danger del" aria-label="削除"><svg class="ico"><use href="#i-trash"/></svg></button><button class="icon-btn clr" aria-label="${esc(x.code)} の設定株価を消す" title="設定株価を消す"><svg class="ico"><use href="#i-eraser"/></svg></button></td>
       <td class="c-speak">${spkAllowed(x.code) ? `<label class="switch"><input type="checkbox" class="spk-tg" aria-label="${esc(x.code)} を読み上げる"${spkSet.has(x.code) ? ' checked' : ''}><i></i></label>` : ''}</td>
     </tr>`);
-  $('btnAdd').disabled = list.length >= MAX_SYMBOLS;
+  $('btnAdd').disabled = regCount() >= MAX_SYMBOLS;
   const body = $('listBody');
   const rows = body.children;
   const items = list.slice();
@@ -1941,11 +1970,13 @@ $('listBody').addEventListener('click', (e) => {
     return;
   }
   if (e.target.closest('.del')) {
-    const inTk = settings.tk.pats.some((p) => p.includes(code));
-    ask(`${code} ${item.name} を一覧から削除しますか？${inTk ? '（ティッカーの表示パターンからも外します）' : ''}`, { ok: '削除する', danger: true }).then((yes) => {
+    // 指数は別枠なので、登録銘柄から消してもティッカー・指数ボードはそのまま。ほかの銘柄は、そちらからも外す
+    const free = freeIdx(code);
+    const used = auxCodes().has(code), inTk = used && !free;
+    ask(`${code} ${item.name} を一覧から削除しますか？${inTk ? '（ティッカー・指数ボードからも外します）' : used ? '（ティッカー・指数ボードにはそのまま表示します）' : ''}`, { ok: '削除する', danger: true }).then((yes) => {
       if (!yes) return;
       list = list.filter((x) => x.code !== code);
-      if (inTk) { settings.tk.pats = settings.tk.pats.map((p) => p.filter((c) => c !== code)); save(KEY.settings, settings); }
+      if (inTk) { settings.tk.pats = settings.tk.pats.map((p) => p.filter((c) => c !== code)); settings.board.codes = settings.board.codes.filter((c) => c !== code); save(KEY.settings, settings); }
       saveList();
       renderList();
       if (inTk) updateTicker();
@@ -2005,7 +2036,7 @@ let saveQuotesTimer = null;
 function saveQuotes() {
   clearTimeout(saveQuotesTimer);
   saveQuotesTimer = setTimeout(() => {
-    const keep = new Set(list.map((x) => x.code));
+    const keep = new Set([...list.map((x) => x.code), ...auxCodes()]);
     for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
     save(QUOTE_KEY, quotes);
   }, 1500);
@@ -2281,7 +2312,7 @@ function scheduleOverview() {
   ovTimer = setTimeout(() => {
     if (!overviewMode) return;
     // チャート一覧では、チャートは描き直さず前日比の文字と集計だけ書き換える（重くしない）
-    if (ovCharts) { list.forEach((x) => updateTile(x.code)); renderOvSum(); } else renderOverview();
+    if (ovCharts) { ovList().forEach((x) => updateTile(x.code)); renderOvSum(); } else renderOverview();
   }, 300);
 }
 function setOverview(on) {
@@ -2298,12 +2329,29 @@ function setOverview(on) {
 /* 全銘柄一覧を開いたとき、取引中（または引け後の値がまだ）で古くなった銘柄を、20銘柄ずつまとめて最新にする（最大100銘柄）。
    自動切替に入っていない銘柄（表示対象OFF など）も最新の値で見られるように。開くたびに通信しないよう、10分に1回まで */
 let ovRefreshAt = 0;
+let ovRefreshOff = false; // その回に、表示対象OFFの銘柄も対象にしたか（あとから「OFF銘柄：表示」にしたときに取るため）
 function ovRefresh() {
   const now = Date.now();
-  if (DEMO || now - ovRefreshAt < 10 * 60e3) return;
+  if (DEMO || (now - ovRefreshAt < 10 * 60e3 && (ovRefreshOff || !settings.ovOff))) return;
   ovRefreshAt = now;
-  D.refreshBatch(list.map((x) => x.code), { max: 100, bg: true }).catch(() => {});
+  ovRefreshOff = settings.ovOff;
+  // 表示対象OFFの指数で、ティッカー・指数ボードにも出していないものは取らない
+  const used = new Set([...feedCodes(), ...activeCodes()]);
+  const codes = ovList().filter((x) => x.enabled || x.alertOn || !freeIdx(x.code) || used.has(x.code)).map((x) => x.code);
+  D.refreshBatch(codes, { max: 100, bg: true }).catch(() => {});
 }
+// 全銘柄一覧に出す銘柄（「OFF銘柄：非表示」なら、表示対象ONの銘柄だけ）
+const ovList = () => (settings.ovOff ? list : list.filter((x) => x.enabled));
+function ovOffButton() {
+  $('btnOvOff').setAttribute('aria-pressed', String(settings.ovOff));
+  setIf($('btnOvOff').querySelector('span'), 'textContent', `OFF銘柄：${settings.ovOff ? '表示' : '非表示'}`);
+}
+$('btnOvOff').addEventListener('click', () => {
+  settings.ovOff = !settings.ovOff;
+  save(KEY.settings, settings);
+  renderOverview();
+  ovRefresh();
+});
 $('btnOvChart').addEventListener('click', () => {
   ovCharts = !ovCharts;
   renderOverview();
@@ -2389,7 +2437,7 @@ async function renderCharts(rows) {
   const have = await D.storedCodes().catch(() => null);
   if (gen !== ocGen) return;
   const shown = have ? rows.filter((x) => have.has(x.code)) : rows;
-  box.innerHTML = shown.map(ocCardHtml).join('') || `<p class="ov-empty">${rows.length ? 'チャートを描ける保存済みのデータがありません' : '登録銘柄がありません'}</p>`;
+  box.innerHTML = shown.map(ocCardHtml).join('') || `<p class="ov-empty">${rows.length ? 'チャートを描ける保存済みのデータがありません' : list.length ? '表示対象ONの銘柄がありません' : '登録銘柄がありません'}</p>`;
   ocObs = new IntersectionObserver((ents) => {
     for (const en of ents) {
       const code = en.target.dataset.code;
@@ -2492,7 +2540,8 @@ function ovFitLazy(grid) {
   for (const t of grid.children) ovFitIO.observe(t);
 }
 function renderOverview() {
-  const rows = [...list];
+  const rows = [...ovList()];
+  ovOffButton();
   const key = (x) => quotes[x.code]?.pct;
   if (ovSort !== 'list') {
     rows.sort((a, b) => {
@@ -2513,7 +2562,7 @@ function renderOverview() {
     const grid = $('ovGrid');
     const many = rows.length > LW_MIN;
     grid.classList.toggle('many', many);
-    grid.innerHTML = rows.map(tileHtml).join('') || '<p class="ov-empty">登録銘柄がありません</p>';
+    grid.innerHTML = rows.map(tileHtml).join('') || `<p class="ov-empty">${list.length ? '表示対象ONの銘柄がありません' : '登録銘柄がありません'}</p>`;
     if (many) ovFitLazy(grid); else fitChg(grid);
   }
   renderOvSum();
@@ -2521,8 +2570,9 @@ function renderOverview() {
 function renderOvSum() {
   const key = (x) => quotes[x.code]?.pct;
   let up = 0, down = 0, flat = 0;
-  for (const x of list) { const v = key(x); if (v == null) continue; if (v > 0) up++; else if (v < 0) down++; else flat++; }
-  $('ovCount').textContent = `(${list.length}銘柄)`;
+  const rows = ovList();
+  for (const x of rows) { const v = key(x); if (v == null) continue; if (v > 0) up++; else if (v < 0) down++; else flat++; }
+  $('ovCount').textContent = `(${rows.length}銘柄)`;
   $('ovSum').innerHTML = `<span>値上がり <b class="up">${up}</b></span><span>値下がり <b class="down">${down}</b></span><span>変わらず <b>${flat}</b></span>`;
 }
 function updateTile(code) {
@@ -2688,7 +2738,7 @@ $('bdSec').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preve
 $('bdSecMinus').addEventListener('click', () => setBoardSec(Math.max(BOARD_SEC_MIN, settings.board.sec - 1)));
 $('bdSecPlus').addEventListener('click', () => setBoardSec(settings.board.sec + 1));
 $('bdItems').addEventListener('click', () => openFavEditor(0, 'bd'));
-// 指数ボードの銘柄を保存する。登録銘柄に無い銘柄はティッカー用と同じく表示対象OFFで加え、使わなくなったものは外す
+// 指数ボードの銘柄を保存する。登録銘柄に無い銘柄（指数以外）はティッカー用と同じく表示対象OFFで加え、使わなくなったものは外す
 function saveBoardCodes(codes) {
   if (!auxFits(0, codes)) return false;
   settings.board.codes = codes;
@@ -2754,9 +2804,9 @@ function openFavEditor(n, kind = 'fav') {
   const sel = new Set(picked);
   $('favTitle').textContent = board ? '指数ボードの銘柄' : tk ? `ティッカー 表示パターン${n}の銘柄` : `お気に入り${n}の銘柄`;
   $('favHelp').textContent = board
-    ? `指数ボードに表示する銘柄にチェックを入れてください（最大${BOARD_MAX}銘柄。上から順に並びます）。登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます（登録数に数えます）。`
+    ? `指数ボードに表示する銘柄にチェックを入れてください（最大${BOARD_MAX}銘柄。上から順に並びます）。指数は登録銘柄とは別枠です。指数以外で登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます。`
     : tk
-      ? 'ティッカーに順に表示する銘柄にチェックを入れてください（主要指数は先頭にあります）。登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます（登録数に数えます）。'
+      ? 'ティッカーに順に表示する銘柄にチェックを入れてください（主要指数は先頭にあります）。指数は登録銘柄とは別枠です。指数以外で登録銘柄に無い銘柄を選ぶと、表示対象OFFのまま登録銘柄に加えます。'
       : '登録銘柄一覧から、このお気に入りで表示する銘柄にチェックを入れてください。';
   $('tkAdd').hidden = !tk;
   $('tkAddCode').value = '';
@@ -2790,15 +2840,16 @@ function tkAddCode() {
 }
 $('tkAddBtn').addEventListener('click', tkAddCode);
 $('tkAddCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tkAddCode(); } });
-// 表示パターンを保存する。登録銘柄に無い銘柄はティッカー用として加え、使わなくなったティッカー用の銘柄は外す
+// 表示パターンを保存する。登録銘柄に無い銘柄（指数以外）はティッカー用として加え、使わなくなったティッカー用の銘柄は外す
 // n = 0 は指数ボードの銘柄
 function auxFits(n, codes) {
   const have = new Set(list.map((x) => x.code));
-  const adding = codes.filter((c) => !have.has(c)).length;
+  const adding = codes.filter((c) => !have.has(c) && !freeIdx(c)).length;
   const others = new Set([...settings.tk.pats.filter((p, i) => i !== n - 1).flat(), ...(n ? settings.board.codes : [])]);
-  const freeing = list.filter((x) => x.tk && !codes.includes(x.code) && !others.has(x.code)).length;
-  if (list.length + adding - freeing > MAX_SYMBOLS) {
-    ask(`登録できるのは最大${MAX_SYMBOLS}銘柄です。登録銘柄に無い銘柄を${adding}銘柄選んでいますが、あと${Math.max(0, MAX_SYMBOLS - list.length + freeing)}銘柄しか加えられません。`, { alert: true });
+  const freeing = list.filter((x) => x.tk && !freeIdx(x.code) && !codes.includes(x.code) && !others.has(x.code)).length;
+  const n0 = regCount();
+  if (adding && n0 + adding - freeing > MAX_SYMBOLS) {
+    ask(`登録できるのは最大${MAX_SYMBOLS}銘柄です。登録銘柄に無い銘柄を${adding}銘柄選んでいますが、あと${Math.max(0, MAX_SYMBOLS - n0 + freeing)}銘柄しか加えられません。`, { alert: true });
     return false;
   }
   return true;
@@ -3182,7 +3233,7 @@ $('addForm').addEventListener('submit', (e) => {
   const msg = $('addMsg');
   if (!validCode(code)) { msg.textContent = '日本株は4桁のコード（例: 7203, 130A）、米国株はティッカー（例: AAPL）を入力してください'; return; }
   if (list.some((x) => x.code === code)) { msg.textContent = 'すでに登録されています'; return; }
-  if (list.length >= MAX_SYMBOLS) { msg.textContent = `登録できるのは最大${MAX_SYMBOLS}銘柄です`; return; }
+  if (regCount() >= MAX_SYMBOLS) { msg.textContent = `登録できるのは最大${MAX_SYMBOLS}銘柄です`; return; }
   const added = addsToday();
   if (added.n >= ADD_PER_DAY) { msg.textContent = `新規登録は1日${ADD_PER_DAY}銘柄までです（通信の負担を抑えるため）。明日また登録できます`; return; }
   added.n++;
@@ -3484,8 +3535,8 @@ setInterval(checkUpdate, 5 * 60e3); // 5分ごとに見て、前回の確認か�
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 /* ---------------- 保存領域の掃除 ---------------- */
-// 保存データの掃除で残す銘柄：登録銘柄と、読み上げで選んでいる指数（登録していなくても、毎回10年分を取り直さないように）
-D.setRegistered(() => [...list.map((x) => x.code), ...settings.voiceJPIdx, ...settings.voiceUSIdx]);
+// 保存データの掃除で残す銘柄：登録銘柄と、ティッカー・指数ボード・読み上げで選んでいる指数（登録していなくても、毎回10年分を取り直さないように）
+D.setRegistered(() => [...list.map((x) => x.code), ...auxCodes(), ...settings.voiceJPIdx, ...settings.voiceUSIdx]);
 const MAINT_KEY = 'tm.maint.v1';
 async function runMaintenance() {
   try {

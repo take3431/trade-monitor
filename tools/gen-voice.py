@@ -244,6 +244,8 @@ def greetings():
             out[name] = (text + '水曜日です。', 'before', 'say:news')
         elif tone == 'dow':
             out[name] = ('本日12月30日、' + text, 'after', 'say:news')
+        elif tone == 'dowc':         # 「火曜日、」：前後の間で切り分ける
+            out[name] = ('本日12月30日、' + text + '祝日です。', 'mid', 'say:news')
         else:
             out[name] = (text, 'all', f'say:{tone}')
     return out
@@ -446,9 +448,11 @@ def say(text, part, tone):
             scale(p, 1 / speed)
         x = voice_of(aps, style, pitch, inton)
         if part != 'all':            # 読点の間の真ん中で切る
-            i = next(i for i, p in enumerate(aps) if p.pause_mora is not None)
-            f = frames(0.1) + sum(sum(mora_frames(m) for m in p.moras) for p in aps[:i + 1]) + frames(pause_len(aps[i])) // 2
-            x = x[:f * 256] if part == 'before' else x[f * 256:]
+            def at(i):
+                return 256 * (frames(0.1) + sum(sum(mora_frames(m) for m in p.moras) + frames(pause_len(p)) for p in aps[:i])
+                              + sum(mora_frames(m) for m in aps[i].moras) + frames(pause_len(aps[i])) // 2)
+            cuts = [at(i) for i, p in enumerate(aps) if p.pause_mora is not None]
+            x = x[:cuts[0]] if part == 'before' else x[cuts[0]:cuts[1]] if part == 'mid' else x[cuts[0]:]
         xs += [trim(x, SR), np.zeros(int(SR * SENTENCE_GAP))]
     return np.concatenate(xs[:-1])
 

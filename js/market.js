@@ -3,7 +3,7 @@ const H = 3600e3;
 const MIN = 60e3;
 
 // 休場日は js/holidays.js（tools/gen-holidays.py で生成、2100年まで）
-import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261230144659';
+import { JP_HOLIDAYS as HOLIDAYS, US_HOLIDAYS, US_EARLY_CLOSE } from './holidays.js?v=20261231084912';
 
 // 前場 9:00-11:30 / 後場 12:30-15:30（分単位）
 const AM = [540, 690];
@@ -309,15 +309,18 @@ function usLastClose(now) {
 }
 
 /* 米国市場の結果の読み上げ（日本の取引日の朝 8:30。8:50 までに開けば読む）。8:20 から値を用意する。
-   返す値：{ end（読む米国市場の引けの時刻）, at（8:30）, until（8:50）, id（日本の取引日で一意。米国が休みだった翌朝も、その前の取引日の結果を読む） }。時間帯の外・休場日は null */
-export function usMorning(now = Date.now()) {
+   返す値：{ end（読む米国市場の引けの時刻）, at（8:30）, until（8:50）, id（日本の取引日で一意。米国が休みだった翌朝も、その前の取引日の結果を読む） }。時間帯の外・休場日は null
+   holiday：今日が祝日・記念日のお知らせの日か。日本が休場でも、平日で、前の平日の朝より後に米国市場が開いていたら（新しい結果があれば）読む */
+export function usMorning(now = Date.now(), { holiday = false } = {}) {
   const p = jst(now);
-  if (!isTradingDay(p.y, p.m, p.d)) return null;
+  const trade = isTradingDay(p.y, p.m, p.d);
+  if (!trade && (!holiday || p.dow === 0 || p.dow === 6)) return null;
   const base = Date.UTC(p.y, p.m - 1, p.d) - 9 * H;
   const at = base + 510 * MIN, until = base + 530 * MIN;
   if (now < at - 10 * MIN || now >= until) return null;
   const end = usLastClose(now);
   if (!end || now - end > 7 * 24 * H) return null;
+  if (!trade && end < at - (p.dow === 1 ? 3 : 1) * 24 * H) return null;
   return { end, at, until, id: `us|${dayKey(now)}` };
 }
 
