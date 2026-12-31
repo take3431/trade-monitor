@@ -11,15 +11,15 @@
      外部への通信に、このページの URL（参照元）を付けない。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://r.jina.ai https://api.allorigins.win https://api.codetabs.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="20261231092732">
+<meta name="app-version" content="20261231093421">
 <meta name="theme-color" content="#0d1117">
 <title>TRADE MONITOR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=20261231092732">
-<script src="vendor/lightweight-charts.standalone.production.js?v=20261231092732"></script>
-<script type="module" src="js/gate.js?v=20261231092732"></script>
+<link rel="stylesheet" href="css/style.css?v=20261231093421">
+<script src="vendor/lightweight-charts.standalone.production.js?v=20261231093421"></script>
+<script type="module" src="js/gate.js?v=20261231093421"></script>
 </head>
 <body class="locked">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -194,6 +194,7 @@
         <label class="row" id="scrMinRow">触ってから暗くなるまで
           <select id="selScrMin"><option value="1">1分</option><option value="2">2分</option><option value="3">3分</option><option value="5">5分</option><option value="10">10分</option><option value="15">15分</option><option value="30">30分</option></select>
         </label>
+        <label class="row" id="scrMuteRow">画面オフ中は音・通知もOFF<span class="switch"><input type="checkbox" id="chkScrMute"><i></i></span></label>
       </section>
 
       <section>

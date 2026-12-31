@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231092732';
-import * as D from './data.js?v=20261231092732';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231092732';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231092732';
-import { Rotator } from './ticker.js?v=20261231092732';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231092732';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231092732';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231092732';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231092732';
+import * as M from './market.js?v=20261231093421';
+import * as D from './data.js?v=20261231093421';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231093421';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231093421';
+import { Rotator } from './ticker.js?v=20261231093421';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231093421';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231093421';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231093421';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231093421';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -43,7 +43,7 @@ const DEFAULTS = {
   leftTf: '1d', rightTf: '1mo', leftBars: 126, rightBars: 120,
   ind: { ma: true, bb: false, vol: true },
   theme: 'dark', colorMode: 'jp', font: 'm', wakeLock: true,
-  scr: { on: false, from: '22:00', to: '08:00', min: 3 }, // 画面オフの時間帯と、最後に触ってから暗くするまでの分
+  scr: { on: false, from: '22:00', to: '08:00', min: 3, mute: false }, // 画面オフの時間帯と、最後に触ってから暗くするまでの分、暗い間は音・通知も止めるか
   alertPopup: true, alertSound: true, alertSec: 10,
   chimeJP: true, chimeUS: true, chimeSec: 5,
   viewMode: 'all', favs: Array.from({ length: 9 }, () => []),
@@ -192,7 +192,7 @@ function cleanTa(raw) {
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 function cleanScr(raw) {
   const d = { on: false, from: '22:00', to: '08:00', min: 3 }, x = raw && typeof raw === 'object' ? raw : {};
-  return { on: x.on === true, from: HM_RE.test(x.from) ? x.from : d.from, to: HM_RE.test(x.to) ? x.to : d.to, min: SCR_MINS.includes(Number(x.min)) ? Number(x.min) : d.min };
+  return { on: x.on === true, from: HM_RE.test(x.from) ? x.from : d.from, to: HM_RE.test(x.to) ? x.to : d.to, min: SCR_MINS.includes(Number(x.min)) ? Number(x.min) : d.min, mute: x.mute === true };
 }
 // 登録銘柄とは別枠で、ティッカー・指数ボードに出す銘柄：指数（先物・為替なども）と、主要指数の候補（TOPIX の代わりの 1306 を含む）
 const freeIdx = (code) => isIndex(code) || TK_CHOICES.includes(code);
@@ -277,6 +277,9 @@ const neededTfs = () => [...new Set([settings.leftTf, settings.rightTf])];
 const scr = { off: false, touchAt: Date.now(), swallow: false, x: null, y: 0, alertAt: 0 };
 // 画面を見ていない間（裏に回っている・画面オフ）：切り替え・表示のための通信をしない
 const resting = () => document.hidden || scr.off;
+// 画面オフの間、音・通知も止めるか（チャイム・読み上げ・株価アラートのすべて）
+const muted = () => scr.off && settings.scr.mute;
+const skipVoice = (id) => save(VOICE_KEY, [...(load(VOICE_KEY, []) || []), id].slice(-20)); // 読まずに終わったことにする（触って明るくしたときに、遅れて読み始めないように）
 /* ---------------- 設定の反映 ---------------- */
 function applyLook() {
   const r = document.documentElement;
@@ -854,7 +857,7 @@ function chimeTick(now) {
   const ev = evs.find((e) => !done.includes(e.id));
   if (!ev) return;
   save(CHIME_KEY, [...done, ev.id].slice(-20));
-  if (!settings[BELL_ON[ev.kind]]) return;
+  if (!settings[BELL_ON[ev.kind]] || muted()) return;
   if (alarmPlaying() && alarmKind() === 'alert') return;
   playAlarm(ev.kind.endsWith('Close') ? settings.closeSec : settings.chimeSec, ev.kind);
   toast(ev.label);
@@ -916,6 +919,7 @@ async function voiceTick(now) {
   if (!due ? !fetch : !fetch && now - voiceCheckAt < VOICE_CHECK_EVERY) return;
   const done = load(VOICE_KEY, []) || [];
   if (done.includes(ses.id)) return;
+  if (muted()) { if (due) skipVoice(ses.id); return; }
   const codes = voiceCodes();
   if (!codes.length) return;
   voiceBusy = true;
@@ -1018,6 +1022,7 @@ async function usVoiceTick(now) {
   const fetch = !DEMO && usFetch.n < 3 && now - usFetch.at >= VOICE_FETCH_EVERY;
   if (!due ? !fetch : !fetch && now - voiceCheckAt < VOICE_CHECK_EVERY) return;
   if ((load(VOICE_KEY, []) || []).includes(ses.id)) return;
+  if (muted()) { if (due) { skipVoice(ses.id); skipVoice(`gr|${M.dayKey(now)}`); } return; }
   voiceBusy = true;
   voiceCheckAt = now;
   try {
@@ -1080,6 +1085,7 @@ async function greetTick(now) {
   if (voiceBusy || spkActive || isVoicePlaying() || isSpeaking() || (alarmPlaying() && alarmKind() === 'alert')) return;
   const done = load(VOICE_KEY, []) || [];
   if (done.includes(s.g.id)) return;
+  if (muted()) { skipVoice(s.g.id); return; }
   save(VOICE_KEY, [...done, s.g.id].slice(-20));
   voiceBusy = true;
   try { await sayGreeting(s.g); } finally { voiceBusy = false; }
@@ -1130,6 +1136,7 @@ async function spkTick(now) {
   if (!slot || !D.amLeader()) return;
   const done = load(SPK_KEY, []) || [];
   if (done.includes(slot.id)) return;
+  if (muted()) { if (now >= slot.at) save(SPK_KEY, [...done, slot.id].slice(-30)); return; }
   const codes = spkCodes();
   if (!codes.length) return;
   spkBusy = true;
@@ -1645,6 +1652,8 @@ async function keepAwake() {
    ・触る（キー・マウスでも）と明るくなり、最後に触ってから決めた分数がたつと、また暗くする。最初に触った分は、下のボタンなどを押したことにしない
    ・暗い間は、銘柄の切り替え・ティッカー・表示のための通信を止める。チャイム・読み上げ・株価アラートは設定どおり
      （アラートを ON にした銘柄だけは、取引中に5分おき、まとめて1回で最新にする）
+   ・「画面オフ中は音・通知もOFF」なら、チャイム・読み上げ・アラートも止め、アラートのための通信もしない。
+     その間に設定株価をまたいでいたら、明るくなったときに知らせる
    ・暗い間にページが読み込み直されても（新しい版への更新など）、暗いまま始める */
 const SCR_KEY = 'tm.scr.v1';
 const minOf = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
@@ -1658,6 +1667,7 @@ function setScreenOff(off) {
   scr.x = null;
   $('scrOff').classList.toggle('on', off);
   document.documentElement.classList.toggle('scr-off', off);
+  document.documentElement.classList.toggle('scr-mute', muted());
   try { if (off) sessionStorage.setItem(SCR_KEY, '1'); else sessionStorage.removeItem(SCR_KEY); } catch { /* ignore */ }
   applyLook();
   keepAwake();
@@ -1666,13 +1676,16 @@ function setScreenOff(off) {
   resetCountdown();
   tkCheckAt = 0; // ティッカーも、更新の時期が来ていればすぐ最新に
   if (!st.settingsOpen && st.code && !document.hidden) show(st.code, { keep: true });
+  // 止めていたアラートの確認：古くなった銘柄だけを、まとめて最新にする
+  const al = settings.scr.mute && !DEMO ? list.filter((x) => x.alertOn && x.alertPrice).map((x) => x.code) : [];
+  if (al.length) setTimeout(() => { if (!scr.off) D.refreshBatch(al, { max: 100 }).catch(() => {}); }, 3000);
   renderCountdown();
 }
 function scrTick(now) {
   const inTime = scrInTime(now);
   if (scr.touchAt > now) scr.touchAt = now; // 端末の時計が戻ったとき
   if (scr.off ? !inTime : inTime && now - scr.touchAt >= settings.scr.min * 60e3) setScreenOff(!scr.off);
-  if (!scr.off || DEMO || now - scr.alertAt < 5 * 60e3) return;
+  if (!scr.off || muted() || DEMO || now - scr.alertAt < 5 * 60e3) return;
   scr.alertAt = now;
   const codes = list.filter((x) => x.alertOn && x.alertPrice && M.dataLive(now, marketOf(x.code))).map((x) => x.code)
     .sort((a, b) => (quotes[a]?.fetchedAt || 0) - (quotes[b]?.fetchedAt || 0)); // 古い順に、1回分（20銘柄）
@@ -1813,6 +1826,7 @@ function fillSettings() {
   $('chkScr').checked = s.scr.on;
   $('scrFrom').value = s.scr.from; $('scrTo').value = s.scr.to;
   $('selScrMin').value = String(s.scr.min);
+  $('chkScrMute').checked = s.scr.mute;
   scrDisable();
   $('chkChimeJP').checked = s.chimeJP;
   $('chkChimeUS').checked = s.chimeUS;
@@ -1848,7 +1862,7 @@ function formValues() {
     bb: { n: $('taBbN').value, k: $('taBbK').value },
   });
   s.wakeLock = $('chkWake').checked;
-  s.scr = cleanScr({ on: $('chkScr').checked, from: $('scrFrom').value.slice(0, 5) || settings.scr.from, to: $('scrTo').value.slice(0, 5) || settings.scr.to, min: $('selScrMin').value });
+  s.scr = cleanScr({ on: $('chkScr').checked, from: $('scrFrom').value.slice(0, 5) || settings.scr.from, to: $('scrTo').value.slice(0, 5) || settings.scr.to, min: $('selScrMin').value, mute: $('chkScrMute').checked });
   s.chimeJP = $('chkChimeJP').checked;
   s.chimeUS = $('chkChimeUS').checked;
   s.chimeSec = Number($('selChimeSec').value) || 5;
@@ -1862,7 +1876,7 @@ function formValues() {
   s.colorMode = COLOR_MODES.includes($('selColor').value) ? $('selColor').value : 'jp'; s.font = $('segFont').dataset.v;
   return s;
 }
-const scrDisable = () => ['scrTimeRow', 'scrMinRow'].forEach((id) => $(id).classList.toggle('off', !$('chkScr').checked));
+const scrDisable = () => ['scrTimeRow', 'scrMinRow', 'scrMuteRow'].forEach((id) => $(id).classList.toggle('off', !$('chkScr').checked));
 $('chkScr').addEventListener('change', scrDisable);
 function readSettings() { Object.assign(settings, formValues()); }
 function fillTa(ta) {
@@ -2358,9 +2372,11 @@ function fireAlert(x, dir, price) {
 }
 D.onPrice((code, price, q) => {
   const prev = priceOf(code);
+  const x = list.find((i) => i.code === code);
+  // 音・通知を止めている間に設定株価をまたいだ値は、控えを書き換えない（明るくなってから、またいだことに気付いて知らせるため）
+  if (muted() && x?.alertOn && x.alertPrice && crossed(prev, price, x.alertPrice)) return;
   quotes[code] = slimQuote(q);
   saveQuotes();
-  const x = list.find((i) => i.code === code);
   if (x?.alertOn && x.alertPrice) {
     const dir = crossed(prev, price, x.alertPrice);
     if (dir) fireAlert(x, dir, price);
