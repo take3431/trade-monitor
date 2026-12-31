@@ -34,7 +34,7 @@
 /* 実際に使う色：--up / --down（文字）、--cup / --cdown（塗り） */
 :root { --up: var(--base-up); --down: var(--base-down); --cup: var(--base-cup); --cdown: var(--base-cdown); }
 
-/* ===== ティッカーの前日比の色：白（標準）・騰落カラーと同じ・4種類 ===== */
+/* ===== ティッカーの前日比の色：黄・紫（標準）・白・騰落カラーと同じ・ほか3種類 ===== */
 :root { --tone-up: var(--text); --tone-down: var(--text); }
 :root[data-tone="main"] { --tone-up: var(--base-up); --tone-down: var(--base-down); }
 :root[data-tone="sky"] { --tone-up: #4cc9f0; --tone-down: #ff9f43; }
@@ -780,7 +780,7 @@ body:not(.in-settings) .topbar .brand { display: none; }
 @media (prefers-reduced-motion: reduce) { .rot-item { transition: none; } }
 .tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; color: var(--muted); }
 .tk-price, .tk-chg { flex: none; font-variant-numeric: tabular-nums; }
-/* 前日比の色（ティッカーはいつも「配色」の設定。標準は白で、メイン画面の赤・緑と見分けやすくする） */
+/* 前日比の色（ティッカーはいつも「配色」の設定。標準は黄・紫で、メイン画面の赤・緑と見分けやすくする） */
 .tk-chg.up { color: var(--tone-up); }
 .tk-chg.down { color: var(--tone-down); }
 .tk-measure { visibility: hidden; width: max-content; right: auto; transition: none; }

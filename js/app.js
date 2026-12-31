@@ -1,12 +1,12 @@
-import * as M from './market.js?v=20261231230947';
-import * as D from './data.js?v=20261231230947';
-import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231230947';
-import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231230947';
-import { Rotator } from './ticker.js?v=20261231230947';
-import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231230947';
-import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231230947';
-import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231230947';
-import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231230947';
+import * as M from './market.js?v=20261231231612';
+import * as D from './data.js?v=20261231231612';
+import { Stage, themeColors, miniChart, TA_DEFAULT } from './chart.js?v=20261231231612';
+import { parsePrice, fmtNum, crossed, unlockAudio, playAlarm, stopAlarm, alarmPlaying, alarmKind, showAlertCard, initAlertCards } from './alerts.js?v=20261231231612';
+import { Rotator } from './ticker.js?v=20261231231612';
+import { greetingOf, datePlan, dateText } from './greeting.js?v=20261231231612';
+import { voicePlan, voicePlanUS, voicePlanStock, STOCK_INTRO, morningPlan, morningChime, preloadVoice, playVoice, unlockVoice, isVoicePlaying, stopVoice } from './voice.js?v=20261231231612';
+import { speak, isSpeaking, stopSpeech, primeSpeech, closeSentences, usSentences, stockSentences, speechErrorText } from './speech.js?v=20261231231612';
+import { lookupName, searchLocal, loadDict, dictReady, loadUSDict, usDictReady, cleanQuery, isUS, isIndex, marketOfCode, JP_RE, US_RE, categoryOf, CATEGORY_ORDER, readingOf } from './names.js?v=20261231231612';
 
 const MAX_SYMBOLS = 999;
 const KEY = { list: 'tm.list.v1', settings: 'tm.settings.v1', state: 'tm.state.v1' };
@@ -36,7 +36,7 @@ const TK_POS = ['top', 'bottom', 'off']; // ティッカーの表示位置：上
 const TK_ALIGNS = ['left', 'center', 'right']; // 下部に表示するときの位置：左端／真ん中／右端
 // 騰落カラー（メイン画面の上昇・下落の色）：日本式・米国式と、ティッカーと同じ4種類
 const COLOR_MODES = ['jp', 'us', 'sky', 'gold', 'emerald', 'navy'];
-const TK_TONES = ['white', 'main', 'sky', 'gold', 'emerald', 'navy']; // 配色（前日比の色）：白（標準）／騰落カラーと同じ／オリジナル4種。色は CSS の --tone-*
+const TK_TONES = ['white', 'main', 'sky', 'gold', 'emerald', 'navy']; // 配色（前日比の色）：上昇=黄・下落=紫（標準）／白／騰落カラーと同じ／ほか3種。色は CSS の --tone-*
 
 const DEFAULTS = {
   interval: 30, offHours: 'continue', showCountdown: true,
@@ -58,7 +58,7 @@ const DEFAULTS = {
   // 個別株の読み上げ：ON/OFF・読む銘柄（最大50）・1日の回数・時刻・読む日（日本市場が開いている日／毎日／曜日を指定）
   spk: { on: true, codes: [], n: 1, times: ['16:00', '12:00', '23:45'], days: 'trade', dow: [1, 2, 3, 4, 5] },
   // 上部ティッカー：表示パターン1〜3（銘柄コードの並び）・使うパターン・切り替え間隔（秒）・メイン画面の切り替えと同時に切り替えるか
-  tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'white' },
+  tk: { pos: 'top', align: 'left', pats: [TK_DEFAULT.slice(), [], []], pat: 1, sec: 5, sync: false, tone: 'gold', toneV: 2 },
   // 指数ボード：表示する・何枚ごと（2〜99）・表示する銘柄
   board: { on: true, every: 10, sec: 10, codes: BOARD_DEFAULT.slice() },
 };
@@ -152,7 +152,9 @@ function cleanSettings(raw) {
     s.tk = {
       pos: TK_POS.includes(t?.pos) ? t.pos : t?.on === false ? 'off' : 'top', // 以前の ON/OFF の設定も引き継ぐ
       align: TK_ALIGNS.includes(t?.align) ? t.align : 'left',
-      tone: TK_TONES.includes(t?.tone) ? t.tone : 'white',
+      // 標準は「上昇=黄・下落=紫」。以前の標準（白）のまま保存されているものは、一度だけ新しい標準にする（toneV：そのあとに選んだ白はそのまま）
+      tone: TK_TONES.includes(t?.tone) && (t.tone !== 'white' || t.toneV === 2) ? t.tone : 'gold',
+      toneV: 2,
       pats: Array.isArray(t?.pats) ? [0, 1, 2].map((i) => codes(t.pats[i])) : [TK_DEFAULT.slice(), [], []], // 表示パターンが無い・壊れているときは初期のまま
       pat: [1, 2, 3].includes(t?.pat) ? t.pat : 1,
       sec: Number.isInteger(t?.sec) && t.sec >= 1 && t.sec <= 300 ? t.sec : 5,
@@ -2809,7 +2811,7 @@ function applyTone() {
   applyLook();
   saveTicker();
 }
-$('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'white'; applyTone(); });
+$('tkTone').addEventListener('change', () => { settings.tk.tone = TK_TONES.includes($('tkTone').value) ? $('tkTone').value : 'gold'; applyTone(); });
 let tkCustom = false; // 「カスタム」を選んで入力中（選択肢と同じ秒数でも入力欄を出したままにする）
 $('tkSec').addEventListener('change', () => {
   const v = $('tkSec').value;
